@@ -997,7 +997,7 @@
         },
         "file": {
           "name": "Backup file",
-          "description": "A file name from the Last backup sensor's backups attribute (also of a removed hub's: orphaned_backups, or <entry id>/<file> from the List backups action), or a path Home Assistant may read (allowlist_external_dirs); plain Open ZigBee Coordinator Backup files (ZHA, Zigbee2MQTT) too."
+          "description": "A file name from the Last backup sensor's backups attribute (also of a removed hub's: orphaned_backups, or ENTRY_ID/FILE from the List backups action), or a path Home Assistant may read (allowlist_external_dirs); plain Open ZigBee Coordinator Backup files (ZHA, Zigbee2MQTT) too."
         },
         "force": {
           "name": "Replace the running network",
@@ -1023,7 +1023,7 @@
     },
     "list_backups": {
       "name": "List backups",
-      "description": "Lists the stored backups of every hub, also of removed hubs (their backups stay after the integration entry is deleted: a replacement dongle or a re-added hub gets another entry ID). Each backup's path (<entry id>/<file>) is what Restore backup takes. No keys are listed."
+      "description": "Lists the stored backups of every hub, also of removed hubs (their backups stay after the integration entry is deleted: a replacement dongle or a re-added hub gets another entry ID). Each backup's path (ENTRY_ID/FILE) is what Restore backup takes. No keys are listed."
     },
     "delete_backups": {
       "name": "Delete backups",
