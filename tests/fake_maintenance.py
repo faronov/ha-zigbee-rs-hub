@@ -1,8 +1,9 @@
 """Maintenance requests of the fake hub: backups, restore, self-update, NCP update.
 
-`network/backup`, `network/restore` (staged as the hub does), `hub/system`,
-`hub/reboot`, `firmware/*` (the Dongle Max's self-update) and `ncp/update/*`
-(its MG24 updater); plus a fake GitHub API serving releases and assets.
+`network/backup`, `network/backup/replaced`, `network/backup/last`,
+`network/restore` (staged as the hub does), `hub/system`, `hub/reboot`,
+`firmware/*` (the Dongle Max's self-update) and `ncp/update/*` (its MG24
+updater); plus a fake GitHub API serving releases and assets.
 """
 
 from __future__ import annotations
@@ -84,6 +85,11 @@ class FakeMaintenance:
         # replaced network's backup.
         self.restore_fail_after_leave = False
         self.replaced = ocb(ext_pan_id="0011223344556677", key=OLD_NETWORK_KEY)
+        # API 1.4 (hub 0.4.2): the replaced network's backup summarised
+        # (`previous_backup`, `kept` names the request that returns it),
+        # instead of the backup itself (`backup`, hub 0.4.1).
+        self.previous_summary = False
+        self.previous_kept = "network/backup/replaced"
         # hub/system and firmware/status.
         self.system: dict[str, Any] = {
             "version": "hubctl 0.1.0",
@@ -102,6 +108,14 @@ class FakeMaintenance:
         self.fw_expect: tuple[int, str | None] = (0, None)
         # The version `firmware/end` finds in the uploaded image.
         self.fw_image_version = "zrh-donglem-0.4.2"
+        # The connection drops instead of answering this `firmware/chunk` (0:
+        # the first), or the chunk is never answered (stall).
+        self.fw_drop_at_chunk: int | None = None
+        self.fw_stall_at_chunk: int | None = None
+        self.fw_stalled = asyncio.Event()
+        self._fw_chunks = 0
+        # Another client's upload goes on: `written` grows at every status.
+        self.fw_advancing = False
         self.fw_written: bytes | None = None
         self.reboots = 0
         # ncp/update/*.
@@ -159,6 +173,19 @@ class FakeMaintenance:
                 await err(*self.backup_error)
             else:
                 await ok(copy.deepcopy(self.backup if req.get("keys", True) else ocb(keys=False)))
+        elif kind == "network/backup/replaced":
+            epid = req.get("ext_pan_id")
+            if epid not in (None, self.replaced["extended_pan_id"]):
+                await err("not_found", f"no backup of network {epid} is kept")
+            else:
+                await ok(
+                    {
+                        "backup": copy.deepcopy(self.replaced),
+                        "replaced": [self.replaced["extended_pan_id"]],
+                    }
+                )
+        elif kind == "network/backup/last":
+            await ok({"backup": copy.deepcopy(self.replaced)})
         elif kind == "network/restore":
             await self._restore(ws, req, ok, err)
         # The fake's default hub has neither (as before): only a Dongle Max's.
@@ -220,6 +247,7 @@ class FakeMaintenance:
                 "(it is backed up first unless skip_backup)",
             )
             return
+        previous = self._previous()
         if self.restore_fail_after_leave:
             await ws.send_json(
                 {
@@ -227,7 +255,7 @@ class FakeMaintenance:
                     "id": req["id"],
                     "success": False,
                     "error": {"code": "failed", "message": "forming failed after the leave"},
-                    "backup": copy.deepcopy(self.replaced),
+                    **previous,
                 }
             )
             return
@@ -243,24 +271,58 @@ class FakeMaintenance:
                 "link_keys_on_ncp": len(staged["devices"]),
                 "notes": [],
                 "previous_network_backed_up": True,
-                "backup": copy.deepcopy(self.replaced),
+                **previous,
             }
         )
         await self.hub.push("network", {"topic": "network_updated", "reason": "restored"})
 
+    def _previous(self) -> dict[str, Any]:
+        """The replaced network's backup in a restore's answer, as the hub's version has it."""
+        if not self.previous_summary:
+            return {"backup": copy.deepcopy(self.replaced)}
+        r = self.replaced
+        return {
+            "previous_backup": {
+                "ext_pan_id": r["extended_pan_id"],
+                "pan_id": int(r["pan_id"], 16),
+                "channel": r["channel"],
+                "devices": len(r["devices"]),
+                "link_keys": len(r["devices"]),
+                "nwk_frame_counter": 4096,
+                "aps_frame_counter": 1024,
+                "kept": self.previous_kept,
+            }
+        }
+
     async def _firmware(self, kind: str, req: dict[str, Any], ok, err) -> None:
         fw = self.firmware
         if kind == "firmware/status":
-            await ok(copy.deepcopy(fw))
+            status = copy.deepcopy(fw)
+            if fw["state"] == "uploading" and self.fw_upload is not None:
+                if self.fw_advancing:
+                    self.fw_upload.extend(bytes(4096))
+                status |= {"written": len(self.fw_upload), "size": self.fw_expect[0]}
+            await ok(status)
         elif kind == "firmware/begin":
             if fw["replaces_stock"] and req.get("replace_stock") is not True:
                 await err("confirm_required", "writes over SONOFF's firmware: replace_stock")
                 return
+            # The hub drops an unfinished upload.
             self.fw_upload = bytearray()
             self.fw_expect = (req["size"], req.get("sha256"))
+            self._fw_chunks = 0
             fw["state"] = "uploading"
             await ok({"target": fw["target"], "chunk": 4096})
         elif kind == "firmware/chunk":
+            self._fw_chunks += 1
+            if self.fw_drop_at_chunk == self._fw_chunks - 1:
+                self.fw_drop_at_chunk = None
+                self._spawn(self.hub.drop())
+                return
+            if self.fw_stall_at_chunk == self._fw_chunks - 1:
+                self.fw_stall_at_chunk = None
+                self.fw_stalled.set()
+                return
             data = base64.b64decode(req["data"])
             if self.fw_upload is None or req["offset"] != len(self.fw_upload) or len(data) > 4096:
                 await err("invalid_value", "chunk")

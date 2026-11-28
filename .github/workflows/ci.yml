@@ -14,11 +14,6 @@ on:
         required: false
         default: ""
 
-env:
-  # The hub the end-to-end tests run against: the workflow input, else the
-  # repository variable HUB_REF, else the latest hub release.
-  HUB_REF: ${{ inputs.hub_ref || vars.HUB_REF || 'hub-v0.4.1' }}
-
 permissions:
   contents: read
 
@@ -40,9 +35,18 @@ jobs:
       - run: python -m pytest -v
 
   e2e:
-    name: End to end against hubctl --sim serve (ZRHP and EZSP)
+    name: End to end against hubctl --sim serve ${{ matrix.hub_ref }} (ZRHP and EZSP)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The hubs the end-to-end tests run against: the workflow input, else
+        # the repository variable HUB_REF, else the hub releases the
+        # integration supports (hub 0.4.2 is API 1.4: a restore answers the
+        # replaced network's backup as a summary, `previous_backup`).
+        hub_ref: ${{ fromJSON((inputs.hub_ref || vars.HUB_REF) && format('["{0}"]', inputs.hub_ref || vars.HUB_REF) || '["hub-v0.4.1", "hub-v0.4.2"]') }}
     env:
+      HUB_REF: ${{ matrix.hub_ref }}
       HUBCTL: ${{ github.workspace }}/zigbee-rs-hub/target/debug/hubctl
       HUB_REPO: ${{ github.workspace }}/zigbee-rs-hub
     steps:

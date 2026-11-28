@@ -13,7 +13,13 @@ mode 0600 in a 0700 directory. Home Assistant's own backups include
 (option `backup_interval`, hours), after the network changed (a device
 joined or left, a channel change, a restore; option `backup_on_change`),
 before a restore and an NCP update, and by `zigbee_rs_hub.backup_now`; the
-newest `backup_keep` files are kept. Keys are never logged.
+newest `backup_keep` files are kept, scheduled and change backups pruned
+before the others (those before a restore or an update, the replaced
+networks', manual ones), never the file a restore reads. The directory of a
+removed entry stays (a disaster-recovery asset: a replacement dongle or a
+re-added hub gets another entry ID): `restore_backup` reads any hub's
+backups (`<entry id>/<file>`), `list_backups` lists them and
+`delete_backups` deletes them. Keys are never logged.
 """
 
 from __future__ import annotations
@@ -26,6 +32,7 @@ import json
 import logging
 import os
 import re
+import shutil
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
@@ -54,6 +61,8 @@ from .const import (
     CONF_BACKUP_ON_CHANGE,
     DOMAIN,
     SERVICE_BACKUP_NOW,
+    SERVICE_DELETE_BACKUPS,
+    SERVICE_LIST_BACKUPS,
     SERVICE_RESTORE_BACKUP,
 )
 
@@ -93,8 +102,16 @@ OWN_REASONS = frozenset(
         "before_ncp_update",
     }
 )
+# Backups taken over and over: pruned before the others.
+ROTATING_REASONS = frozenset({"scheduled", "change"})
+# A radio that runs or stores a network: `network/restore` needs `force`.
+NETWORK_STATES = frozenset({"up", "formed_down"})
 # Files the integration wrote (only these are pruned).
-_FILE_NAME = re.compile(r"^\d{8}T\d{6}Z_[a-z_]+(-\d+)?\.json$")
+_FILE_NAME = re.compile(r"^\d{8}T\d{6}Z_([a-z_]+?)(-\d+)?\.json$")
+# A backup directory: a config entry ID.
+_ENTRY_ID = re.compile(r"^[0-9A-Za-z_-]{1,64}$")
+# Any file of a backup directory (no directory part, not hidden).
+_FILE_NAME_ANY = re.compile(r"^[^./\\\x00][^/\\\x00]*$")
 # Read-only requests whose results go into `hub_data`.
 _HUB_DATA_REQUESTS: tuple[tuple[str, str, dict[str, Any]], ...] = (
     ("time", "hub/time", {}),
@@ -179,8 +196,40 @@ def _order(name: str) -> tuple[str, int]:
     return name[:16], int(suffix) if suffix.isdigit() else 0
 
 
-def _write(directory: str, stamp: str, reason: str, doc: dict[str, Any], keep: int) -> str:
-    """Write `doc` (mode 0600) under a new name; prune; returns the name."""
+def _reason(name: str) -> str:
+    """The reason in one of our file names."""
+    m = _FILE_NAME.match(name)
+    return m.group(1) if m else ""
+
+
+def _prune(directory: str, own: list[str], keep: int, protect: set[str]) -> None:
+    """Delete our files beyond `keep`, never `protect`.
+
+    Scheduled and change backups go first (a burst of changes must not
+    rotate out the backup before a restore or an update), then the others,
+    oldest first in each.
+    """
+    excess = len(own) - max(keep, 1)
+    if excess <= 0:
+        return
+    candidates = sorted(
+        (n for n in own if n not in protect),
+        key=lambda n: (_reason(n) not in ROTATING_REASONS, _order(n)),
+    )
+    for old in candidates[:excess]:
+        with contextlib.suppress(OSError):
+            os.remove(os.path.join(directory, old))
+
+
+def _write(
+    directory: str,
+    stamp: str,
+    reason: str,
+    doc: dict[str, Any],
+    keep: int,
+    protect: frozenset[str] = frozenset(),
+) -> str:
+    """Write `doc` (mode 0600) under a new name; prune (never `protect`); returns the name."""
     os.makedirs(directory, mode=0o700, exist_ok=True)
     with contextlib.suppress(OSError):
         os.chmod(directory, 0o700)
@@ -203,16 +252,119 @@ def _write(directory: str, stamp: str, reason: str, doc: dict[str, Any], keep: i
             os.remove(tmp)
         raise
 
-    own = sorted([*own, name], key=_order, reverse=True)
-    for old in own[max(keep, 1) :]:
-        with contextlib.suppress(OSError):
-            os.remove(os.path.join(directory, old))
+    _prune(directory, [*own, name], keep, {name, *protect})
     return name
 
 
 def _read(path: str) -> Any:
     with open(path, encoding="utf-8") as f:
         return json.load(f)
+
+
+def _read_backup(path: str, directory: str) -> tuple[Any, str | None]:
+    """A backup file's JSON, and its name when it is one of `directory`'s."""
+    doc = _read(path)
+    real = os.path.realpath(path)
+    same = os.path.dirname(real) == os.path.realpath(directory)
+    return doc, os.path.basename(real) if same else None
+
+
+def _hex(value: Any) -> str | None:
+    """A hex identifier compared without case and colons."""
+    return value.replace(":", "").lower() if isinstance(value, str) else None
+
+
+def backups_root(hass: HomeAssistant) -> str:
+    """The directory of every hub's backup directory (`<entry id>/`)."""
+    return hass.config.path(".storage", f"{DOMAIN}_backups")
+
+
+def _plain_name(name: str) -> bool:
+    """A file name without a directory part."""
+    return (
+        name not in ("", ".", "..")
+        and os.path.basename(name) == name
+        and "\\" not in name
+        and "\0" not in name
+    )
+
+
+def in_root_name(file: str) -> bool:
+    """`file` names a stored backup: `<file>` or `<entry id>/<file>`."""
+    if _plain_name(file):
+        return True
+    folder, sep, name = file.partition("/")
+    return bool(sep) and bool(_ENTRY_ID.match(folder)) and _plain_name(name)
+
+
+def _inside(root: str, path: str) -> bool:
+    """`path` (symbolic links resolved) is under `root`."""
+    real_root = os.path.realpath(root)
+    return os.path.commonpath([real_root, os.path.realpath(path)]) == real_root
+
+
+def _locate(root: str, entry_id: str, file: str) -> str:
+    """The path of a stored backup.
+
+    `<entry id>/<file>`, or `<file>` of this hub's, else of the one other
+    hub that has it.
+    """
+    folder, sep, name = file.partition("/")
+    if sep:
+        path = os.path.join(root, folder, name)
+    else:
+        path = os.path.join(root, entry_id, file)
+        if not os.path.exists(path):
+            try:
+                folders = sorted(os.listdir(root))
+            except FileNotFoundError:
+                folders = []
+            found = [
+                d
+                for d in folders
+                if d != entry_id
+                and _ENTRY_ID.match(d)
+                and os.path.isfile(os.path.join(root, d, file))
+            ]
+            if len(found) > 1:
+                raise ServiceValidationError(
+                    f"{file} is in the backups of several hubs: give one of "
+                    + ", ".join(f"{d}/{file}" for d in found)
+                )
+            if found:
+                path = os.path.join(root, found[0], file)
+    if not _inside(root, path):
+        raise ServiceValidationError(f"{file} is not in the hubs' backups")
+    return path
+
+
+def _scan_root(root: str) -> dict[str, list[dict[str, Any]]]:
+    """Every backup directory's backups: entry ID → summaries, newest first."""
+    try:
+        folders = sorted(os.listdir(root))
+    except FileNotFoundError:
+        return {}
+    return {
+        d: _scan(os.path.join(root, d))
+        for d in folders
+        if _ENTRY_ID.match(d) and os.path.isdir(os.path.join(root, d))
+    }
+
+
+def _delete(root: str, entry_id: str, file: str | None) -> list[str]:
+    """Delete one stored backup, or a whole backup directory; the files deleted."""
+    directory = os.path.join(root, entry_id)
+    if not os.path.isdir(directory) or not _inside(root, directory):
+        raise ServiceValidationError(f"no backups of {entry_id}")
+    if file is not None:
+        path = os.path.join(directory, file)
+        if not os.path.isfile(path) or not _inside(root, path):
+            raise ServiceValidationError(f"no backup {entry_id}/{file}")
+        os.remove(path)
+        return [file]
+    names = sorted(os.listdir(directory))
+    shutil.rmtree(directory)
+    return names
 
 
 class BackupManager:
@@ -222,9 +374,12 @@ class BackupManager:
         """Backups of `hub`, in its own directory."""
         self.hass = hass
         self.hub = hub
-        self.directory = hass.config.path(".storage", f"{DOMAIN}_backups", hub.entry.entry_id)
+        self.root = backups_root(hass)
+        self.directory = os.path.join(self.root, hub.entry.entry_id)
         # Summaries, newest first.
         self.backups: list[dict[str, Any]] = []
+        # Backups of removed entries (`<entry id>/<file>`), newest first.
+        self.orphaned: list[str] = []
         self.last_attempt: datetime | None = None
         self.last_error: str | None = None
         self._lock = asyncio.Lock()
@@ -273,8 +428,22 @@ class BackupManager:
     # Schedule.
 
     async def async_load(self) -> None:
-        """Read the summaries of the stored backups."""
-        self.backups = await self.hass.async_add_executor_job(_scan, self.directory)
+        """Read the summaries of the stored backups, and find those of removed entries."""
+        found = await self.hass.async_add_executor_job(_scan_root, self.root)
+        self.backups = found.get(self.hub.entry.entry_id, [])
+        entries = {e.entry_id for e in self.hass.config_entries.async_entries(DOMAIN)}
+        orphaned = [
+            (b["created"], f"{entry_id}/{b['file']}")
+            for entry_id, backups in found.items()
+            if entry_id not in entries
+            for b in backups
+        ]
+        self.orphaned = [name for _, name in sorted(orphaned, reverse=True)]
+
+    async def async_reload(self) -> None:
+        """Read the stored backups again (a directory changed) and tell the listeners."""
+        await self.async_load()
+        self._notify()
 
     @callback
     def async_start(self) -> list[CALLBACK_TYPE]:
@@ -353,7 +522,7 @@ class BackupManager:
         async with self._lock:
             return await self._backup(reason)
 
-    async def _backup(self, reason: str) -> dict[str, Any]:
+    async def _backup(self, reason: str, protect: frozenset[str] = frozenset()) -> dict[str, Any]:
         hub = self.hub
         self.last_attempt = dt_util.utcnow()
         was_dirty, self._dirty = self._dirty, False
@@ -370,7 +539,7 @@ class BackupManager:
                     "the hub's backup has no network key (the NCP's key export is locked): "
                     "not kept, it could not be restored"
                 )
-            saved = await self._store(ocb, reason, await self._hub_data())
+            saved = await self._store(ocb, reason, await self._hub_data(), protect)
         except HomeAssistantError as err:
             self._dirty = self._dirty or was_dirty
             self.last_error = str(err)
@@ -411,9 +580,13 @@ class BackupManager:
         }
 
     async def _store(
-        self, ocb: dict[str, Any], reason: str, hub_data: dict[str, Any] | None = None
+        self,
+        ocb: dict[str, Any],
+        reason: str,
+        hub_data: dict[str, Any] | None = None,
+        protect: frozenset[str] = frozenset(),
     ) -> dict[str, Any]:
-        """Write a backup file; its summary."""
+        """Write a backup file (pruning never deletes `protect`); its summary."""
         now = dt_util.utcnow()
         doc: dict[str, Any] = {
             "format": FORMAT,
@@ -427,7 +600,13 @@ class BackupManager:
             doc["hub_data"] = hub_data
         try:
             name = await self.hass.async_add_executor_job(
-                _write, self.directory, now.strftime("%Y%m%dT%H%M%SZ"), reason, doc, self.keep
+                _write,
+                self.directory,
+                now.strftime("%Y%m%dT%H%M%SZ"),
+                reason,
+                doc,
+                self.keep,
+                protect,
             )
             self.backups = await self.hass.async_add_executor_job(_scan, self.directory)
         except (OSError, TypeError, ValueError) as err:
@@ -437,16 +616,22 @@ class BackupManager:
 
     # Restore.
 
-    def path_of(self, file: str) -> str:
-        """A file of this hub's backups, or a path Home Assistant may read."""
-        if os.path.basename(file) == file:
-            if file in ("", ".", ".."):
-                raise ServiceValidationError(f"{file!r} is not a backup file name")
-            return os.path.join(self.directory, file)
+    async def async_path_of(self, file: str) -> str:
+        """A stored backup or a path Home Assistant may read.
+
+        Stored backups: `<file>` of this hub's (else of the one other hub's
+        directory that has it), or `<entry id>/<file>` of any hub's, also of
+        a removed entry.
+        """
+        if in_root_name(file):
+            return await self.hass.async_add_executor_job(
+                _locate, self.root, self.hub.entry.entry_id, file
+            )
         if not self.hass.config.is_allowed_path(file):
             raise ServiceValidationError(
                 f"{file} is outside the directories Home Assistant may read "
-                "(allowlist_external_dirs); give a file name of the hub's backups instead"
+                "(allowlist_external_dirs); give a file of the hubs' backups instead "
+                "(<file> or <entry id>/<file>, zigbee_rs_hub.list_backups)"
             )
         return file
 
@@ -461,9 +646,11 @@ class BackupManager:
         skip_backup: bool = False,
     ) -> dict[str, Any]:
         """Put a backup's network onto the hub's NCP (`network/restore`)."""
-        path = self.path_of(file)
+        path = await self.async_path_of(file)
         try:
-            doc = await self.hass.async_add_executor_job(_read, path)
+            doc, own_name = await self.hass.async_add_executor_job(
+                _read_backup, path, self.directory
+            )
         except FileNotFoundError as err:
             raise ServiceValidationError(f"no backup {file}") from err
         except (OSError, ValueError) as err:
@@ -476,10 +663,20 @@ class BackupManager:
         if not complete(net):
             raise ServiceValidationError(f"{file} has no network key: it cannot be restored")
         hub = self.hub
+        state = hub.network.get("state")
+        if not force and state in NETWORK_STATES:
+            # The hub refuses as well, but only after the backup below.
+            raise ServiceValidationError(
+                f"the hub's radio {'runs' if state == 'up' else 'stores'} a network: "
+                "set force to replace it with the backup's (the running network is "
+                "backed up first unless skip_backup)"
+            )
+        # The file read here is never pruned by the backups the restore keeps.
+        protect = frozenset({own_name} if own_name else ())
         async with self._lock:
             if not skip_backup and hub.connected and hub.network.get("state") == "up":
                 # The running network first: a restore replaces it.
-                await self._backup("before_restore")
+                await self._backup("before_restore", protect)
             client = hub.client
             if client is None or not hub.connected:
                 raise HomeAssistantError(f"zigbee-rs hub at {hub.url} is not connected")
@@ -515,24 +712,76 @@ class BackupManager:
                     )
             except HubApiError as err:
                 # Failed after the leave: the hub answers the replaced
-                # network's backup with the error. Never lose its keys.
-                if err.backup is not None and complete(err.backup):
-                    with contextlib.suppress(HomeAssistantError):
-                        await self._store(err.backup, "replaced")
+                # network's backup, or its summary, with the error. Never
+                # lose its keys.
+                if await self._keep_replaced(err.backup, err.previous_backup, protect):
                     self._notify()
                 raise HomeAssistantError(f"network/restore failed: {err}") from err
             except HubError as err:
                 raise HomeAssistantError(f"network/restore failed: {err}") from err
             if not isinstance(result, dict):
                 result = {}
-            replaced = result.get("backup")
-            kept = None
-            if isinstance(replaced, dict) and complete(replaced):
-                kept = (await self._store(replaced, "replaced"))["file"]
+            kept = await self._keep_replaced(
+                result.get("backup"), result.get("previous_backup"), protect
+            )
             self._notify()
         await hub.async_refresh_network()
         _LOGGER.info("Network restored on %s from %s", hub.url, file)
         return {**{k: v for k, v in result.items() if k != "backup"}, "replaced_backup": kept}
+
+    async def _keep_replaced(
+        self, backup: Any, previous: Any, protect: frozenset[str]
+    ) -> str | None:
+        """Keep the hub's backup of the network a restore replaced; the file's name.
+
+        Hubs up to 0.4.1 answer the backup itself (`backup`); API 1.4 answers
+        a summary without keys (`previous_backup`) whose `kept` names the
+        request that returns the file.
+        """
+        if not isinstance(backup, dict) and isinstance(previous, dict):
+            backup = await self._fetch_replaced(previous)
+        if not isinstance(backup, dict) or not complete(backup):
+            return None
+        try:
+            return (await self._store(backup, "replaced", protect=protect))["file"]
+        except HomeAssistantError as err:
+            _LOGGER.warning(
+                "The backup of the network the restore on %s replaced was not kept "
+                "(the hub keeps it: network/backup/replaced): %s",
+                self.hub.url,
+                err,
+            )
+            return None
+
+    async def _fetch_replaced(self, previous: dict[str, Any]) -> dict[str, Any] | None:
+        """The replaced network's backup a `previous_backup` summary names."""
+        client = self.hub.client
+        if client is None or not self.hub.connected:
+            return None
+        epid = previous.get("ext_pan_id")
+        params: dict[str, Any] = {}
+        if previous.get("kept") == "network/backup/last":
+            req_type = "network/backup/last"
+        else:
+            req_type = "network/backup/replaced"
+            if isinstance(epid, str):
+                params["ext_pan_id"] = epid
+        try:
+            answer = await client.request(req_type, **params)
+        except HubError as err:
+            _LOGGER.warning(
+                "%s on %s for the replaced network's backup failed: %s", req_type, self.hub.url, err
+            )
+            return None
+        backup = answer.get("backup") if isinstance(answer, dict) else None
+        if not isinstance(backup, dict):
+            return None
+        if isinstance(epid, str) and _hex(backup.get("extended_pan_id")) not in (None, _hex(epid)):
+            _LOGGER.warning(
+                "%s on %s answered another network than the replaced one", req_type, self.hub.url
+            )
+            return None
+        return backup
 
     def as_dict(self) -> dict[str, Any]:
         """Diagnostics (no keys)."""
@@ -545,7 +794,14 @@ class BackupManager:
             "last_attempt": self.last_attempt.isoformat() if self.last_attempt else None,
             "last_error": self.last_error,
             "backups": self.backups,
+            "orphaned": self.orphaned,
         }
+
+
+async def async_reload_all(hass: HomeAssistant) -> None:
+    """Read the backups again on every loaded hub (one entry's directory changed)."""
+    for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+        await entry.runtime_data.backups.async_reload()
 
 
 # Services.
@@ -560,6 +816,14 @@ RESTORE_SCHEMA = vol.Schema(
         vol.Optional("confirm_ieee_write_once", default=False): cv.boolean,
         vol.Optional("allow_ieee_change", default=True): cv.boolean,
         vol.Optional("skip_backup", default=False): cv.boolean,
+    }
+)
+LIST_SCHEMA = vol.Schema({})
+DELETE_SCHEMA = vol.Schema(
+    {
+        vol.Required("entry_id"): vol.All(cv.string, vol.Match(_ENTRY_ID)),
+        vol.Optional("file"): vol.All(cv.string, vol.Match(_FILE_NAME_ANY)),
+        vol.Optional("confirm", default=False): cv.boolean,
     }
 )
 
@@ -584,7 +848,10 @@ def hub_of_call(hass: HomeAssistant, call: ServiceCall) -> ZigbeeRsHub:
 
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
-    """`backup_now` and `restore_backup` (administrators: the files hold the keys)."""
+    """`backup_now`, `restore_backup`, `list_backups` and `delete_backups`.
+
+    Administrators only: the files hold the keys.
+    """
 
     async def backup_now(call: ServiceCall) -> ServiceResponse:
         taken: dict[str, Any] = {}
@@ -610,6 +877,57 @@ def async_setup_services(hass: HomeAssistant) -> None:
             skip_backup=data["skip_backup"],
         )
 
+    async def list_backups(call: ServiceCall) -> ServiceResponse:
+        found = await hass.async_add_executor_job(_scan_root, backups_root(hass))
+        entries = {e.entry_id: e for e in hass.config_entries.async_entries(DOMAIN)}
+        hubs = []
+        for entry_id, backups in found.items():
+            entry = entries.get(entry_id)
+            hubs.append(
+                {
+                    "entry_id": entry_id,
+                    "title": entry.title if entry is not None else None,
+                    "orphaned": entry is None,
+                    "backups": [{**b, "path": f"{entry_id}/{b['file']}"} for b in backups],
+                }
+            )
+        # Current hubs first, then those of removed entries; the newest first.
+        hubs.sort(key=lambda h: max((b["created"] for b in h["backups"]), default=""), reverse=True)
+        hubs.sort(key=lambda h: h["orphaned"])
+        return {"directory": backups_root(hass), "hubs": hubs}
+
+    async def delete_backups(call: ServiceCall) -> ServiceResponse:
+        data = call.data
+        entry_id, file = data["entry_id"], data.get("file")
+        if not data["confirm"]:
+            raise ServiceValidationError(
+                "Deleting backups cannot be undone, and without a backup a lost radio's "
+                "network cannot be restored: set confirm."
+            )
+        try:
+            deleted = await hass.async_add_executor_job(_delete, backups_root(hass), entry_id, file)
+        except OSError as err:
+            raise HomeAssistantError(f"cannot delete the backups of {entry_id}: {err}") from err
+        _LOGGER.info("Deleted the backups %s of %s", file or "(all)", entry_id)
+        await async_reload_all(hass)
+        return {"entry_id": entry_id, "deleted": deleted}
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_LIST_BACKUPS,
+        list_backups,
+        LIST_SCHEMA,
+        SupportsResponse.ONLY,
+    )
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_DELETE_BACKUPS,
+        delete_backups,
+        DELETE_SCHEMA,
+        SupportsResponse.OPTIONAL,
+    )
     async_register_admin_service(
         hass,
         DOMAIN,

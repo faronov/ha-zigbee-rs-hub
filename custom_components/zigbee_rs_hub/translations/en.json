@@ -997,7 +997,7 @@
         },
         "file": {
           "name": "Backup file",
-          "description": "A file name from the Last backup sensor's backups attribute, or a path Home Assistant may read (allowlist_external_dirs); plain Open ZigBee Coordinator Backup files (ZHA, Zigbee2MQTT) too."
+          "description": "A file name from the Last backup sensor's backups attribute (also of a removed hub's: orphaned_backups, or <entry id>/<file> from the List backups action), or a path Home Assistant may read (allowlist_external_dirs); plain Open ZigBee Coordinator Backup files (ZHA, Zigbee2MQTT) too."
         },
         "force": {
           "name": "Replace the running network",
@@ -1018,6 +1018,28 @@
         "skip_backup": {
           "name": "Skip the backup",
           "description": "Do not back up the running network first (neither in Home Assistant nor on the hub)."
+        }
+      }
+    },
+    "list_backups": {
+      "name": "List backups",
+      "description": "Lists the stored backups of every hub, also of removed hubs (their backups stay after the integration entry is deleted: a replacement dongle or a re-added hub gets another entry ID). Each backup's path (<entry id>/<file>) is what Restore backup takes. No keys are listed."
+    },
+    "delete_backups": {
+      "name": "Delete backups",
+      "description": "Deletes the stored backups of a hub (also of a removed hub), or one of them. Cannot be undone: without a backup, the network of a lost or replaced radio cannot be restored.",
+      "fields": {
+        "entry_id": {
+          "name": "Entry ID",
+          "description": "The config entry ID the backups are kept under (List backups lists them)."
+        },
+        "file": {
+          "name": "Backup file",
+          "description": "Only this file of the hub's backups; all of them when empty."
+        },
+        "confirm": {
+          "name": "Confirm",
+          "description": "Delete the backups."
         }
       }
     },

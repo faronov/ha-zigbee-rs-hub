@@ -16,7 +16,9 @@ from pathlib import Path
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.zigbee_rs_hub import backup
 from custom_components.zigbee_rs_hub.const import CONF_PATH, DOMAIN
+from custom_components.zigbee_rs_hub.hub import api_at_least
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_TOKEN
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -73,7 +75,7 @@ async def test_hubctl_backup_and_restore(hass: HomeAssistant, hub_entry: MockCon
     saved = res["backups"][entry.entry_id]
     assert saved["complete"] is True
     assert saved["coordinator_ieee"] == SIM_COORDINATOR_IEEE
-    path = Path(hass.config.path(".storage", f"{DOMAIN}_backups", entry.entry_id, saved["file"]))
+    path = Path(backup.backups_root(hass), entry.entry_id, saved["file"])
     assert os.stat(path).st_mode & 0o777 == 0o600
     doc = json.loads(await hass.async_add_executor_job(path.read_text))
     net = doc["network"]
@@ -83,7 +85,7 @@ async def test_hubctl_backup_and_restore(hass: HomeAssistant, hub_entry: MockCon
     sensor = reg.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_last_backup")
     assert hass.states.get(sensor).attributes["file"] == saved["file"]
 
-    # The radio runs the network: the hub wants force.
+    # The radio runs the network: force is needed (refused before the backup).
     with pytest.raises(HomeAssistantError, match="force"):
         await hass.services.async_call(
             DOMAIN, "restore_backup", {"file": saved["file"]}, blocking=True
@@ -100,9 +102,56 @@ async def test_hubctl_backup_and_restore(hass: HomeAssistant, hub_entry: MockCon
     assert "backup" not in restored
     # The running network was backed up first, and the hub's own backup of
     # the network it replaced is kept too.
-    reasons = [b["reason"] for b in entry.runtime_data.backups.backups]
-    assert "before_restore" in reasons
+    hub = entry.runtime_data
+    reasons = [b["reason"] for b in hub.backups.backups]
+    assert reasons.count("before_restore") == 1
+    if api_at_least(hub.info.get("api_version"), 1, 4):
+        # Hub 0.4.2: a summary without keys; the file comes from the request
+        # its `kept` names.
+        assert restored["previous_backup"]["kept"] in (
+            "network/backup/replaced",
+            "network/backup/last",
+        )
+        assert restored["replaced_backup"] is not None
     if restored["replaced_backup"] is not None:
         assert "replaced" in reasons
-    hub = entry.runtime_data
+        replaced = json.loads(
+            await hass.async_add_executor_job(
+                Path(
+                    backup.backups_root(hass), entry.entry_id, restored["replaced_backup"]
+                ).read_text
+            )
+        )
+        # The network replaced was the backup's own.
+        assert replaced["network"]["network_key"]["key"] == net["network_key"]["key"]
+        assert replaced["network"]["extended_pan_id"] == net["extended_pan_id"]
+    await _wait(hass, lambda: hub.network.get("state") == "up")
+
+    # Another network on the radio: the restore replaces it, and its backup
+    # is kept (hub 0.4.2: from network/backup/replaced).
+    reset = await hub.async_request("network/reset", timeout=60, confirm="RESET", channel=20)
+    other = reset["network"]["ext_pan_id"].lower()
+    assert other != net["extended_pan_id"].lower()
+    await hub.async_refresh_network()
+    await _wait(hass, lambda: hub.network.get("state") == "up")
+    restored = await hass.services.async_call(
+        DOMAIN,
+        "restore_backup",
+        {"file": saved["file"], "force": True, "confirm": True},
+        blocking=True,
+        return_response=True,
+    )
+    if api_at_least(hub.info.get("api_version"), 1, 4):
+        assert restored["previous_backup"]["kept"] == "network/backup/replaced"
+        assert restored["previous_backup"]["ext_pan_id"].lower() == other
+    assert restored["replaced_backup"] is not None
+    replaced = json.loads(
+        await hass.async_add_executor_job(
+            Path(backup.backups_root(hass), entry.entry_id, restored["replaced_backup"]).read_text
+        )
+    )
+    assert replaced["network"]["extended_pan_id"].lower() == other
+    assert replaced["network"]["network_key"]["key"] != net["network_key"]["key"]
+    # The restored file is still there.
+    assert await hass.async_add_executor_job(path.exists)
     await _wait(hass, lambda: hub.network.get("state") == "up")

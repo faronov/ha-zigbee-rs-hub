@@ -19,9 +19,10 @@ NCP: a hub with the NCP updater (`ncp/*`, maintenance feature
 docs/dongle-max.md "Replacing the MG24 firmware") gets an `update` entity
 for the radio's firmware (`network/info` `ncp.fw`: SONOFF's EmberZNet or
 the zigbee-rs ZRHP NCP). A newer zigbee-rs NCP (`ncp-v*` releases of
-faronov/zigbee-rs) is offered only while the radio runs the zigbee-rs NCP
-and only if the release has a GBL for the Dongle-M; any GBL can be
-installed with the service `zigbee_rs_hub.ncp_update`. Both take a fresh
+faronov/zigbee-rs) is offered only while the radio runs the zigbee-rs NCP,
+with the release's Dongle-M application GBL (`gecko_images`; never its NV
+clear); any GBL can be installed with the service
+`zigbee_rs_hub.ncp_update`. Both take a fresh
 backup first (backup.py), and the hub keeps its own copy of the network
 before it flashes, carries it over and restores it afterwards.
 """
@@ -103,6 +104,12 @@ REBOOT_UP = 300.0
 # The MG24 flash: the hub's backup, up to 3 XMODEM uploads, its restart.
 FLASH_POLL = 2.0
 FLASH_TIMEOUT = 1200.0
+# An upload whose `written` does not move for this long was dropped (its
+# client is gone); the hub keeps it `uploading` until a reboot.
+STALE_UPLOAD = 6.0
+STALE_POLL = 2.0
+# Aborting an upload after a failure, a disconnect or a cancellation.
+ABORT_TIMEOUT = 5.0
 
 REPLACE_STOCK_MESSAGE = (
     "This first update of the hub writes over SONOFF's firmware in the other app slot: "
@@ -112,13 +119,18 @@ REPLACE_STOCK_MESSAGE = (
 )
 
 _VERSION = re.compile(r"\d+(?:\.\d+)+")
+_VERSION_PRE = re.compile(r"\d+(?:\.\d+)+(?:-[0-9A-Za-z.]+)?")
 
 
-def version_of(text: Any) -> str | None:
-    """The first dotted version in a firmware string (`EmberZNet 7.4.5.0 build 397`)."""
+def version_of(text: Any, pre_release: bool = False) -> str | None:
+    """The first dotted version in a firmware string (`EmberZNet 7.4.5.0 build 397`).
+
+    With `pre_release`, a suffix stays (`0.1.4-rc.1`): the zigbee-rs NCP
+    reports its release version verbatim, so that the final release is newer.
+    """
     if not isinstance(text, str):
         return None
-    m = _VERSION.search(text)
+    m = (_VERSION_PRE if pre_release else _VERSION).search(text)
     return m.group(0) if m else None
 
 
@@ -156,22 +168,44 @@ def pick_hub_board(
     return boards[0] if len(boards) == 1 else None
 
 
-_DONGLE_M = re.compile(r"dongle[-_ ]?m(ax)?\b|donglem", re.IGNORECASE)
+# The Dongle-M's MG24 in a zigbee-rs NCP release (`gecko_images[].id`).
+NCP_BOARD_IDS = frozenset({"sonoff-dongle-m-mg24-ncp"})
+NCP_CHIP_FAMILY = "EFR32MG24"
 
 
 def pick_ncp_image(manifest: dict[str, Any]) -> dict[str, Any] | None:
-    """A Dongle-M MG24 GBL in a zigbee-rs NCP release manifest, if there is one."""
-    for b in manifest.get("boards") or []:
-        if not isinstance(b, dict):
+    """The Dongle-M's MG24 application GBL in a zigbee-rs NCP release manifest.
+
+    From `gecko_images[]`: the Dongle-M's board, chip family EFR32MG24 and
+    `kind: application` only (never `maintenance`: the NV clear erases the
+    network); `None` unless exactly one. The file's `name`, `size` and
+    `sha256`, its `board` and `version` (`app_version`).
+    """
+    found = []
+    for g in manifest.get("gecko_images") or []:
+        if not isinstance(g, dict):
             continue
-        label = " ".join(str(b.get(k) or "") for k in ("id", "title", "board"))
-        chip = str(b.get("chip") or "").lower()
-        if not (_DONGLE_M.search(label) or chip.startswith("efr32mg24")):
+        f = g.get("file")
+        if (
+            g.get("kind") != "application"
+            or str(g.get("chip_family") or "").upper() != NCP_CHIP_FAMILY
+            or g.get("id") not in NCP_BOARD_IDS
+            or not isinstance(f, dict)
+            or not isinstance(f.get("name"), str)
+            or not f["name"].endswith(".gbl")
+        ):
             continue
-        for f in (b.get("files") or {}).values():
-            if isinstance(f, dict) and str(f.get("name", "")).endswith(".gbl"):
-                return {**f, "board": b.get("id")}
-    return None
+        version = g.get("app_version")
+        found.append(
+            {
+                "name": f["name"],
+                "size": f.get("size"),
+                "sha256": f.get("sha256"),
+                "board": g["id"],
+                "version": version if isinstance(version, str) and version else None,
+            }
+        )
+    return found[0] if len(found) == 1 else None
 
 
 @dataclass(frozen=True)
@@ -412,7 +446,8 @@ async def async_ncp_flash(
             lambda x: report(x / 10),
         )
         image = await hub.async_request("ncp/update/end", timeout=END_TIMEOUT)
-    except HomeAssistantError:
+    except BaseException:
+        # Also on a disconnect or a cancellation (best effort).
         await _quiet(hub, "ncp/update/abort")
         raise
     if not isinstance(image, dict):
@@ -458,9 +493,28 @@ async def async_ncp_flash(
 
 async def _quiet(hub: ZigbeeRsHub, req_type: str) -> None:
     try:
-        await hub.async_request(req_type)
+        await hub.async_request(req_type, timeout=ABORT_TIMEOUT)
     except HomeAssistantError as err:
         _LOGGER.debug("%s: %s", req_type, err)
+
+
+async def _upload_advances(hub: ZigbeeRsHub, status: dict[str, Any]) -> bool:
+    """Whether the hub's firmware upload in `status` (`uploading`) goes on.
+
+    An upload whose client went away (a dropped connection, an install
+    cancelled before its abort reached the hub) stays `uploading` until the
+    hub reboots: its `written` no longer moves.
+    """
+    written = status.get("written")
+    deadline = time.monotonic() + STALE_UPLOAD
+    while time.monotonic() < deadline:
+        await asyncio.sleep(STALE_POLL)
+        now = await hub.async_request("firmware/status")
+        if not isinstance(now, dict) or now.get("state") != "uploading":
+            return False
+        if now.get("written") != written:
+            return True
+    return False
 
 
 async def _follow_flash(
@@ -683,7 +737,15 @@ class HubFirmwareUpdate(_FirmwareEntity):
         status = await hub.async_request("firmware/status")
         status = status if isinstance(status, dict) else {}
         if status.get("state") == "uploading":
-            raise HomeAssistantError("another firmware upload to the hub is running (web UI?)")
+            if await _upload_advances(hub, status):
+                raise HomeAssistantError("another firmware upload to the hub is running (web UI?)")
+            _LOGGER.info(
+                "Aborting a stalled firmware upload on %s (%s of %s B)",
+                hub.url,
+                status.get("written"),
+                status.get("size"),
+            )
+            await _quiet(hub, "firmware/abort")
         replace = bool(status.get("replaces_stock"))
         if replace and not hub.entry.options.get(CONF_REPLACE_STOCK):
             raise HomeAssistantError(REPLACE_STOCK_MESSAGE)
@@ -707,7 +769,9 @@ class HubFirmwareUpdate(_FirmwareEntity):
                     hub, "firmware", data, int((begin or {}).get("chunk") or CHUNK), self._progress
                 )
                 end = await hub.async_request("firmware/end", timeout=END_TIMEOUT)
-            except HomeAssistantError:
+            except BaseException:
+                # Also on a disconnect or a cancellation (best effort): an
+                # upload left `uploading` would hold up the next install.
                 await _quiet(hub, "firmware/abort")
                 raise
             _LOGGER.info(
@@ -756,19 +820,29 @@ class NcpFirmwareUpdate(_FirmwareEntity):
             return self._backend == "zrhp"
         return self._fw is not None and not self._fw.startswith("EmberZNet")
 
+    @property
+    def _offered(self) -> str | None:
+        """The version of the release's Dongle-M image."""
+        if self._release is None or self._image is None:
+            return None
+        return self._image.get("version") or self._release.version
+
     def _apply(self) -> None:
         fw = self._fw
-        installed = version_of(fw) or fw
+        ember = fw is not None and fw.startswith("EmberZNet")
+        # EmberZNet: `7.4.5.0` of `EmberZNet 7.4.5.0 build 397`; the
+        # zigbee-rs NCP's own version keeps a pre-release suffix.
+        installed = version_of(fw, pre_release=not ember) or fw
         self._attr_installed_version = installed
-        if fw is not None and fw.startswith("EmberZNet"):
+        if ember:
             self._attr_title = "EmberZNet"
         elif self._runs_zrhp:
             self._attr_title = "zigbee-rs NCP"
         else:
             self._attr_title = None
         rel = self._release
-        offered = rel is not None and self._image is not None and self._runs_zrhp
-        self._attr_latest_version = rel.version if offered and rel else installed
+        offered = self._offered if self._runs_zrhp else None
+        self._attr_latest_version = offered or installed
         self._attr_release_url = rel.url if rel is not None else None
         summary = self._note
         if summary is None and rel is not None:
@@ -804,14 +878,18 @@ class NcpFirmwareUpdate(_FirmwareEntity):
 
     async def async_install(self, version: str | None, backup: bool, **kwargs: Any) -> None:
         """Download and check the release's GBL; the hub flashes it."""
-        rel, image = self._release, self._image
-        if rel is None or image is None or not self._runs_zrhp:
+        rel, image, offered = self._release, self._image, self._offered
+        if rel is None or image is None or offered is None or not self._runs_zrhp:
             raise HomeAssistantError(
                 self._attr_release_summary or "no NCP image to install: check for updates first"
             )
-        if version is not None and version != rel.version:
-            raise HomeAssistantError(f"only the newest release ({rel.version}) can be installed")
+        if version is not None and version != offered:
+            raise HomeAssistantError(f"only the newest release ({offered}) can be installed")
         data = await self.releases.fetch(rel, image["name"], NCP_IMAGE_MAX, image.get("sha256"))
+        if isinstance(image.get("size"), int) and len(data) != image["size"]:
+            raise HomeAssistantError(
+                f"{image['name']}: {len(data)} B, the manifest says {image['size']}"
+            )
         self._begin_install()
         try:
             await async_ncp_flash(self.hub, data, progress=self._progress)

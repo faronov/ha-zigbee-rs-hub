@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator
 import hashlib
 import json
@@ -27,6 +28,9 @@ HUB_REPO = "faronov/zigbee-rs-hub"
 NCP_REPO = "faronov/zigbee-rs"
 APP = bytes(range(256)) * 64 + b"tail"
 GBL = b"GBL3" + bytes(range(200)) * 50
+NV_CLEAR = b"GBL3" + b"\xff" * 300
+# The ncp-v0.1.3 release's manifest (trimmed to one ESP32 board).
+NCP_MANIFEST = Path(__file__).parent / "fixtures" / "ncp-v0.1.3-release-manifest.json"
 
 
 @pytest.fixture(autouse=True)
@@ -60,31 +64,37 @@ def publish_hub(github: FakeGithub, version: str = "0.4.2", app: bytes = APP) ->
     )
 
 
-def publish_ncp(github: FakeGithub, version: str = "0.1.3", dongle: bool = True) -> None:
-    boards: list[dict[str, Any]] = [
-        {
-            "id": "thread-br-h2-ncp",
-            "chip": "esp32h2",
-            "files": {"app": {"name": f"zrhp-ncp-h2-br-{version}-app.bin", "sha256": "0" * 64}},
-        }
-    ]
-    files = {f"zrhp-ncp-h2-br-{version}-app.bin": b"h2"}
-    if dongle:
-        name = f"zrhp-ncp-donglem-{version}.gbl"
-        boards.append(
-            {
-                "id": "sonoff-dongle-m-ncp",
-                "chip": "efr32mg24",
-                "files": {"gbl": {"name": name, "sha256": hashlib.sha256(GBL).hexdigest()}},
-            }
-        )
-        files[name] = GBL
-    manifest = {"schema": 1, "version": version, "boards": boards}
+def ncp_manifest(version: str = "0.1.3", dongle: bool = True) -> dict[str, Any]:
+    """The real release manifest for `version`, its MG24 images the fakes' (GBL, NV_CLEAR)."""
+    manifest = json.loads(NCP_MANIFEST.read_text())
+    manifest |= {"tag": f"ncp-v{version}", "version": version, "prerelease": "-" in version}
+    images = []
+    for image in manifest["gecko_images"]:
+        if image["kind"] == "application":
+            if not dongle:
+                continue
+            image["app_version"] = version
+        data = GBL if image["kind"] == "application" else NV_CLEAR
+        image["file"] |= {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        images.append(image)
+    manifest["gecko_images"] = images
+    return manifest
+
+
+def publish_ncp(
+    github: FakeGithub, version: str = "0.1.3", dongle: bool = True, prerelease: bool = False
+) -> None:
+    manifest = ncp_manifest(version, dongle)
+    files = {
+        image["file"]["name"]: GBL if image["kind"] == "application" else NV_CLEAR
+        for image in manifest["gecko_images"]
+    }
     github.add(
         NCP_REPO,
         f"ncp-v{version}",
         {"release-manifest.json": json.dumps(manifest).encode(), **files},
         body="NCP notes",
+        prerelease=prerelease,
     )
 
 
@@ -116,6 +126,10 @@ def test_release_helpers() -> None:
     assert firmware.version_of("EmberZNet 7.4.5.0 build 397") == "7.4.5.0"
     assert firmware.version_of("zigbee-rs 0.1.3") == "0.1.3"
     assert firmware.version_of(None) is None
+    # The zigbee-rs NCP's pre-releases keep their suffix.
+    assert firmware.version_of("0.1.4-rc.1", pre_release=True) == "0.1.4-rc.1"
+    assert firmware.version_of("zigbee-rs 0.1.3", pre_release=True) == "0.1.3"
+    assert firmware.version_of("0.1.4-rc.1") == "0.1.4"
     assert firmware.image_family("zrh-donglem-0.4.1") == "zrh-donglem"
     assert firmware.image_family("tbr-hub 0.4.1") == "tbr-hub"
     assert firmware.image_family("hubctl") is None
@@ -125,7 +139,30 @@ def test_release_helpers() -> None:
     assert pick(manifest, "zrh-donglem", True, None)["id"] == "sonoff-dongle-max-devtools"
     assert pick(manifest, "zrh-donglem", False, "octal") is None
     assert pick(manifest, "unknown", False, None) is None
-    assert firmware.pick_ncp_image({"boards": [{"id": "esp32h2-devkit-ncp", "files": {}}]}) is None
+
+
+def test_pick_ncp_image_from_the_real_manifest() -> None:
+    real = json.loads(NCP_MANIFEST.read_text())
+    assert firmware.pick_ncp_image(real) == {
+        "name": "efr32mg24-ncp-sonoff-dongle-m.gbl",
+        "size": 462224,
+        "sha256": "3639d8ea73e2e450fc0e441a1d1623ee2fe057f441931e856f93ae00498aa5cb",
+        "board": "sonoff-dongle-m-mg24-ncp",
+        "version": "0.1.3",
+    }
+    # The NV clear (it erases the network) is never picked.
+    nv_only = {
+        **real,
+        "gecko_images": [g for g in real["gecko_images"] if g["kind"] != "application"],
+    }
+    assert firmware.pick_ncp_image(nv_only) is None
+    app = next(g for g in real["gecko_images"] if g["kind"] == "application")
+    for other in ({"kind": "maintenance"}, {"chip_family": "EFR32MG21"}, {"id": "other-mg24-ncp"}):
+        assert firmware.pick_ncp_image({"gecko_images": [{**app, **other}]}) is None
+    # Two candidates: none.
+    assert firmware.pick_ncp_image({"gecko_images": [app, app]}) is None
+    # Boards (the ESP32 NCPs) are never an MG24 image.
+    assert firmware.pick_ncp_image({"boards": real["boards"]}) is None
 
 
 async def test_no_firmware_entities_without_the_updaters(
@@ -231,6 +268,96 @@ async def test_a_damaged_download_is_not_uploaded(
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 
+async def test_a_stalled_upload_does_not_block_the_next_install(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    github: FakeGithub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(firmware, "STALE_UPLOAD", 0.1)
+    monkeypatch.setattr(firmware, "STALE_POLL", 0.02)
+    fake_hub.maint.dongle("0.4.1")
+    publish_hub(github)
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    await _check(hass, entity_id)
+    hub = config_entry.runtime_data
+
+    # The connection drops during the upload: the abort cannot reach the
+    # hub, whose upload stays `uploading`.
+    fake_hub.maint.fw_drop_at_chunk = 2
+    with pytest.raises(HomeAssistantError):
+        await _install(hass, entity_id)
+    assert fake_hub.maint.firmware["state"] == "uploading"
+    await wait_for(hass, lambda: hub.connected)
+
+    # Another client's upload that goes on is not taken over.
+    fake_hub.maint.fw_advancing = True
+    with pytest.raises(HomeAssistantError, match="another firmware upload"):
+        await _install(hass, entity_id)
+    assert len(fake_hub.calls("firmware/begin")) == 1
+    fake_hub.maint.fw_advancing = False
+
+    # The dropped one (`written` does not move) is aborted, and the install goes ahead.
+    await _install(hass, entity_id)
+    assert fake_hub.calls("firmware/abort")
+    assert fake_hub.maint.fw_written == APP
+    await wait_for(hass, lambda: hass.states.get(entity_id).state == STATE_OFF)
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_a_cancelled_install_aborts_the_upload(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+) -> None:
+    fake_hub.maint.dongle("0.4.1")
+    publish_hub(github)
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    await _check(hass, entity_id)
+    entity = hass.data["entity_components"]["update"].get_entity(entity_id)
+    fake_hub.maint.fw_stall_at_chunk = 1
+    # Not a task of hass's: `async_block_till_done` would wait for it.
+    task = asyncio.create_task(entity.async_install_with_progress(None, False))
+    async with asyncio.timeout(5):
+        await fake_hub.maint.fw_stalled.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await wait_for(hass, lambda: fake_hub.maint.firmware["state"] == "idle")
+    assert fake_hub.calls("firmware/abort")
+    assert hass.states.get(entity_id).attributes["in_progress"] is False
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_ncp_pre_releases(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+) -> None:
+    fake_hub.maint.dongle()
+    # A release candidate runs (the NCP reports its version verbatim): the
+    # final release is newer.
+    fake_hub.network["ncp"]["fw"] = "0.1.4-rc.1"
+    publish_ncp(github, "0.1.3")
+    publish_ncp(github, "0.1.4-rc.1", prerelease=True)
+    publish_ncp(github, "0.1.4")
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "ncp_firmware")
+    st = await _check(hass, entity_id)
+    assert st.attributes["installed_version"] == "0.1.4-rc.1"
+    assert st.attributes["latest_version"] == "0.1.4"
+    assert st.state == STATE_ON
+
+    # The final release runs: a newer release candidate is not offered.
+    publish_ncp(github, "0.1.5-rc.1", prerelease=True)
+    fake_hub.network["ncp"]["fw"] = "0.1.4"
+    await config_entry.runtime_data.async_refresh_network()
+    st = await _check(hass, entity_id)
+    assert st.attributes["installed_version"] == "0.1.4"
+    assert st.attributes["latest_version"] == "0.1.4"
+    assert st.state == STATE_OFF
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
 async def test_ncp_update_from_a_release(
     hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
 ) -> None:
@@ -246,9 +373,12 @@ async def test_ncp_update_from_a_release(
     assert st.attributes["latest_version"] == "0.1.3"
     assert st.attributes["title"] == "zigbee-rs NCP"
 
+    assert "efr32mg24-ncp-sonoff-dongle-m.gbl" in st.attributes["release_summary"]
+
     await _install(hass, entity_id)
     assert fake_hub.maint.ncp_flashed == GBL
     assert fake_hub.maint.ncp_start == {"foreign": False, "force": False, "restore": True}
+    assert "get ncp-v0.1.3/efr32mg24-nv-clear.gbl" not in github.requests
     reasons = [b["reason"] for b in config_entry.runtime_data.backups.backups]
     assert reasons == ["before_ncp_update"]
     await wait_for(hass, lambda: hass.states.get(entity_id).state == STATE_OFF)

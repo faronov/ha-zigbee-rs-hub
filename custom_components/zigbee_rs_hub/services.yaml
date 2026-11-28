@@ -379,6 +379,22 @@ restore_backup:
       default: false
       selector:
         boolean:
+list_backups:
+delete_backups:
+  fields:
+    entry_id:
+      required: true
+      example: "01JBX2Q4N8M6S0E5Z7T3W9Y1KC"
+      selector:
+        text:
+    file:
+      example: "20261127T183801Z_scheduled.json"
+      selector:
+        text:
+    confirm:
+      default: false
+      selector:
+        boolean:
 ncp_update:
   fields:
     config_entry_id:

@@ -210,7 +210,7 @@ class LastBackupSensor(HubEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """The newest backup, the stored files and the last attempt (no keys)."""
+        """The newest backup, the stored files, those of removed entries and the last attempt (no keys)."""
         backups = self.hub.backups
         last = backups.last or {}
         attempt = backups.last_attempt
@@ -222,6 +222,7 @@ class LastBackupSensor(HubEntity, SensorEntity):
             "extended_pan_id": last.get("extended_pan_id"),
             "channel": last.get("channel"),
             "backups": [b["file"] for b in backups.backups],
+            "orphaned_backups": backups.orphaned,
             "last_attempt": attempt.isoformat() if attempt else None,
             "last_error": backups.last_error,
         }

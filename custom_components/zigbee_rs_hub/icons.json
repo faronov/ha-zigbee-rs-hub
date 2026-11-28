@@ -123,6 +123,12 @@
     "restore_backup": {
       "service": "mdi:backup-restore"
     },
+    "list_backups": {
+      "service": "mdi:format-list-bulleted"
+    },
+    "delete_backups": {
+      "service": "mdi:delete"
+    },
     "ncp_update": {
       "service": "mdi:chip"
     }

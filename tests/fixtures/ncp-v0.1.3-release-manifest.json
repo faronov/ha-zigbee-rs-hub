@@ -1,0 +1,132 @@
+{
+  "schema": 1,
+  "product": "zrhp-ncp",
+  "name": "zigbee-rs ZRHP NCP",
+  "repository": "faronov/zigbee-rs",
+  "tag": "ncp-v0.1.3",
+  "version": "0.1.3",
+  "prerelease": false,
+  "commit": "cb9b5c0e060ed33ac8cec29f43586e44d6aca675",
+  "build_id": "cb9b5c0e060ed33a",
+  "date": "2026-11-28T07:04:17Z",
+  "zrhp": {
+    "protocol": "1.0"
+  },
+  "toolchain": {
+    "rust": "nightly-2026-08-01",
+    "espflash": "4.5.0",
+    "rust_efr32": "nightly-2026-03-23"
+  },
+  "boards": [
+    {
+      "id": "thread-br-h2-ncp",
+      "title": "Espressif Thread Border Router board, H2: ZRHP NCP",
+      "product": "zrhp-ncp",
+      "firmware": "esp32-ncp",
+      "chip": "esp32h2",
+      "chip_family": "ESP32-H2",
+      "flash_size": "4MB",
+      "layout": "esp32h2-ncp-4mb",
+      "transport": "UART0 to the S3, 921600 8N1 with RTS/CTS on the reserved R19/R20 lines",
+      "connect": "Flash through the H2's own USB port (USB1, USB-Serial-JTAG). The NCP then talks to the S3 over UART; the hub (or tbr-bridge) on the S3 is its host.",
+      "features": "esp32h2,transport-uart,thread-br-h2,rtscts-reserved-lines",
+      "app_version": "0.1.3",
+      "files": {
+        "merged": {
+          "name": "zrhp-ncp-h2-br-0.1.3-merged.bin",
+          "size": 4194304,
+          "sha256": "a31e454ffd133ff5511e454345c7481dd60bff0a02b80903049afd83c61cbd31",
+          "offset": 0
+        },
+        "bootloader": {
+          "name": "zrhp-ncp-h2-br-0.1.3-bootloader.bin",
+          "size": 22320,
+          "sha256": "b4e54b2eeccb6571914b9aa4684c6aa7b54fa9123061169ff693b106c1e8a25e",
+          "offset": 0
+        },
+        "partition_table": {
+          "name": "zrhp-ncp-h2-br-0.1.3-partition-table.bin",
+          "size": 3072,
+          "sha256": "b764aeb95ef154a044651d52fd1e8a3a4e1ad548f2278301da51efa0f3a771bf",
+          "offset": 32768
+        },
+        "otadata": {
+          "name": "zrhp-ncp-h2-br-0.1.3-otadata-blank.bin",
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f",
+          "offset": 36864
+        },
+        "app": {
+          "name": "zrhp-ncp-h2-br-0.1.3-app.bin",
+          "size": 752640,
+          "sha256": "9a2dc30397a23965bb8ca3b7b1a85bfabb92cfcf53c2ef166c36031eef420ce2",
+          "offset": 65536
+        }
+      },
+      "flash": [
+        "bootloader",
+        "partition_table",
+        "otadata",
+        "app"
+      ],
+      "preserved": [
+        {
+          "name": "zbnv",
+          "offset": 3997696,
+          "size": 196608,
+          "what": "Zigbee network, Trust Center keys, NCP identity"
+        }
+      ],
+      "fw_update": {
+        "signed": false,
+        "file": {
+          "name": "zrhp-ncp-h2-br-0.1.3-app.bin",
+          "size": 752640,
+          "sha256": "9a2dc30397a23965bb8ca3b7b1a85bfabb92cfcf53c2ef166c36031eef420ce2",
+          "offset": 65536
+        },
+        "version_word": "0x00010003"
+      }
+    }
+  ],
+  "gecko_images": [
+    {
+      "id": "sonoff-dongle-m-mg24-ncp",
+      "title": "SONOFF Dongle Max (Dongle-M), EFR32MG24: ZRHP NCP",
+      "chip_family": "EFR32MG24",
+      "kind": "application",
+      "install": "Gecko bootloader (UART XMODEM), e.g. the hub's NCP update; take an EZSP network backup first when it replaces EmberZNet",
+      "program": [
+        {
+          "start": "0x08006000",
+          "end": "0x08076d28"
+        }
+      ],
+      "file": {
+        "name": "efr32mg24-ncp-sonoff-dongle-m.gbl",
+        "size": 462224,
+        "sha256": "3639d8ea73e2e450fc0e441a1d1623ee2fe057f441931e856f93ae00498aa5cb"
+      },
+      "app_version": "0.1.3",
+      "build_id": "edbdb23ba6eb248a"
+    },
+    {
+      "id": "efr32mg24-nv-clear",
+      "title": "EFR32MG24: erase the ZRHP NV window 0x08158000..0x08180000 (way back to EmberZNet)",
+      "chip_family": "EFR32MG24",
+      "kind": "maintenance",
+      "install": "Gecko bootloader (UART XMODEM), before the stock EmberZNet GBL",
+      "program": [
+        {
+          "start": "0x08158000",
+          "end": "0x08180000"
+        }
+      ],
+      "file": {
+        "name": "efr32mg24-nv-clear.gbl",
+        "size": 163880,
+        "sha256": "f49115c72b02308d962d39517998846d6c54426a6e390c83cabab835ece5c004"
+      }
+    }
+  ]
+}

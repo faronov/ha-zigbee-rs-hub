@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+import voluptuous as vol
 
 from custom_components.zigbee_rs_hub import backup as backup_mod
 from custom_components.zigbee_rs_hub.const import (
@@ -38,7 +39,7 @@ async def _setup(hass: HomeAssistant, entry: MockConfigEntry, **options: Any) ->
 
 
 def _dir(hass: HomeAssistant, entry: MockConfigEntry) -> Path:
-    return Path(hass.config.path(".storage", f"{DOMAIN}_backups", entry.entry_id))
+    return Path(backup_mod.backups_root(hass), entry.entry_id)
 
 
 def _files(hass: HomeAssistant, entry: MockConfigEntry) -> list[str]:
@@ -118,6 +119,18 @@ async def test_backup_services_are_for_administrators(
     with pytest.raises(Unauthorized):
         await hass.services.async_call(
             DOMAIN, "restore_backup", {"file": "x.json"}, blocking=True, context=ctx
+        )
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN, "list_backups", {}, blocking=True, context=ctx, return_response=True
+        )
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN,
+            "delete_backups",
+            {"entry_id": config_entry.entry_id, "confirm": True},
+            blocking=True,
+            context=ctx,
         )
     assert not fake_hub.calls("network/backup")
     await hass.config_entries.async_unload(config_entry.entry_id)
@@ -228,10 +241,15 @@ async def test_restore_backup(
     await _setup(hass, config_entry)
     name = (await _backup_now(hass))["backups"][config_entry.entry_id]["file"]
 
-    # The NCP runs a network: the hub wants force (and changes nothing).
-    with pytest.raises(HomeAssistantError, match="set force"):
+    # The NCP runs a network: refused before anything is done (the hub
+    # would refuse too, after the backup).
+    calls = len(fake_hub.calls("network/backup"))
+    with pytest.raises(ServiceValidationError, match="set force"):
         await _restore(hass, file=name)
     assert fake_hub.maint.restored is None
+    assert not fake_hub.calls("network/restore")
+    assert len(fake_hub.calls("network/backup")) == calls
+    assert _files(hass, config_entry) == [name]
 
     res = await _restore(hass, file=name, force=True, allow_ieee_change=False)
     restored = fake_hub.maint.restored
@@ -244,10 +262,9 @@ async def test_restore_backup(
     }
     assert res["devices"] == 20
     assert "backup" not in res
-    # Backed up before (twice: the refused try too), and the hub's backup of
-    # the replaced network kept.
+    # Backed up before, and the hub's backup of the replaced network kept.
     reasons = [b["reason"] for b in config_entry.runtime_data.backups.backups]
-    assert reasons.count("before_restore") == 2
+    assert reasons.count("before_restore") == 1
     assert reasons.count("replaced") == 1
     replaced = json.loads((_dir(hass, config_entry) / res["replaced_backup"]).read_text())
     assert replaced["network"]["network_key"]["key"] == OLD_NETWORK_KEY
@@ -261,6 +278,87 @@ async def test_restore_backup(
     await _restore(hass, file=name, force=True, skip_backup=True)
     assert len(fake_hub.calls("network/backup")) == calls
     assert fake_hub.maint.restore_flags["skip_backup"] is True
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_restore_keeps_its_source_file(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    names = [(await _backup_now(hass))["backups"][config_entry.entry_id]["file"] for _ in range(10)]
+    oldest = names[0]
+    assert len(_files(hass, config_entry)) == 10
+    # The backups before the restore and of the replaced network would
+    # rotate the oldest file out: never the one restored.
+    await _restore(hass, file=oldest, force=True)
+    files = _files(hass, config_entry)
+    assert len(files) == 10
+    assert oldest in files
+    # A retry reads it again.
+    await _restore(hass, file=oldest, force=True)
+    assert oldest in _files(hass, config_entry)
+    assert len(fake_hub.calls("network/restore")) == 2
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+def test_pruning_keeps_the_backups_before_a_change_first(tmp_path: Path) -> None:
+    doc = {"format": backup_mod.FORMAT, "network": ocb()}
+    write = backup_mod._write
+    for stamp, reason in (
+        ("20261101T000000Z", "before_restore"),
+        ("20261102T000000Z", "replaced"),
+        ("20261103T000000Z", "change"),
+    ):
+        write(str(tmp_path), stamp, reason, doc, 3)
+    # Scheduled and change backups go first, the newest never.
+    write(str(tmp_path), "20261104T000000Z", "scheduled", doc, 3)
+    write(str(tmp_path), "20261105T000000Z", "change", doc, 3)
+    assert sorted(os.listdir(tmp_path)) == [
+        "20261101T000000Z_before_restore.json",
+        "20261102T000000Z_replaced.json",
+        "20261105T000000Z_change.json",
+    ]
+    # Then the oldest of the others, never a protected file.
+    protect = frozenset({"20261101T000000Z_before_restore.json"})
+    write(str(tmp_path), "20261106T000000Z", "before_ncp_update", doc, 3, protect)
+    write(str(tmp_path), "20261107T000000Z", "before_hub_update", doc, 3, protect)
+    assert sorted(os.listdir(tmp_path)) == [
+        "20261101T000000Z_before_restore.json",
+        "20261106T000000Z_before_ncp_update.json",
+        "20261107T000000Z_before_hub_update.json",
+    ]
+
+
+async def test_restore_on_api_1_4_fetches_the_replaced_network(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry
+) -> None:
+    # Hub 0.4.2: `previous_backup` (a summary without keys), the file from
+    # the request its `kept` names.
+    fake_hub.maint.previous_summary = True
+    await _setup(hass, config_entry)
+    name = (await _backup_now(hass))["backups"][config_entry.entry_id]["file"]
+    res = await _restore(hass, file=name, force=True, skip_backup=True)
+    assert res["previous_backup"]["kept"] == "network/backup/replaced"
+    assert fake_hub.calls("network/backup/replaced")[0]["ext_pan_id"] == "0011223344556677"
+    replaced = json.loads((_dir(hass, config_entry) / res["replaced_backup"]).read_text())
+    assert replaced["reason"] == "replaced"
+    assert replaced["network"]["network_key"]["key"] == OLD_NETWORK_KEY
+    assert OLD_NETWORK_KEY not in json.dumps(res)
+
+    # The NCP ran the backup's own network: the hub's last backup.
+    fake_hub.maint.previous_kept = "network/backup/last"
+    res = await _restore(hass, file=name, force=True, skip_backup=True)
+    assert fake_hub.calls("network/backup/last")
+    assert res["replaced_backup"] is not None
+
+    # A failure after the leave: the summary is in the error frame.
+    fake_hub.maint.previous_kept = "network/backup/replaced"
+    fake_hub.maint.restore_fail_after_leave = True
+    before = len(config_entry.runtime_data.backups.backups)
+    with pytest.raises(HomeAssistantError, match="forming failed"):
+        await _restore(hass, file=name, force=True, skip_backup=True)
+    assert len(fake_hub.calls("network/backup/replaced")) == 2
+    assert len(config_entry.runtime_data.backups.backups) == before + 1
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 
@@ -299,6 +397,140 @@ async def test_restore_reads_only_allowed_files(
     await _restore(hass, file=str(plain), force=True, skip_backup=True)
     assert fake_hub.maint.restored["extended_pan_id"] == "aabbccddeeff0011"
     await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+ORPHAN = "01JORPHANEDENTRY00000000000"
+
+
+def _orphan(
+    hass: HomeAssistant, entry_id: str = ORPHAN, ext_pan_id: str = "aabbccddeeff0011"
+) -> str:
+    """A backup of a removed entry; its `<entry id>/<file>`."""
+    doc = {
+        "format": backup_mod.FORMAT,
+        "version": 1,
+        "created": "2026-11-01T00:00:00+00:00",
+        "reason": "scheduled",
+        "network": ocb(ext_pan_id=ext_pan_id),
+    }
+    directory = os.path.join(backup_mod.backups_root(hass), entry_id)
+    return f"{entry_id}/{backup_mod._write(directory, '20261101T000000Z', 'scheduled', doc, 10)}"
+
+
+def test_stored_backup_names() -> None:
+    ok = backup_mod.in_root_name
+    assert ok("20261127T183801Z_scheduled.json")
+    assert ok(f"{ORPHAN}/20261127T183801Z_scheduled.json")
+    for name in (
+        "",
+        ".",
+        "..",
+        "../x.json",
+        f"{ORPHAN}/../x.json",
+        f"{ORPHAN}/..",
+        f"{ORPHAN}/",
+        f"{ORPHAN}/sub/x.json",
+        "/config/x.json",
+        "a b/x.json",
+        "x\\..\\y.json",
+    ):
+        assert not ok(name), name
+
+
+async def test_backups_of_a_removed_entry(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, tmp_path: Path
+) -> None:
+    orphan = _orphan(hass)
+    name = orphan.split("/")[1]
+    await _setup(hass, config_entry)
+    sensor = _sensor(hass, config_entry)
+    assert hass.states.get(sensor).attributes["orphaned_backups"] == [orphan]
+    own = (await _backup_now(hass))["backups"][config_entry.entry_id]["file"]
+
+    listed = await hass.services.async_call(
+        DOMAIN, "list_backups", {}, blocking=True, return_response=True
+    )
+    assert [(h["entry_id"], h["title"], h["orphaned"]) for h in listed["hubs"]] == [
+        (config_entry.entry_id, config_entry.title, False),
+        (ORPHAN, None, True),
+    ]
+    assert listed["hubs"][0]["backups"][0]["path"] == f"{config_entry.entry_id}/{own}"
+    assert listed["hubs"][1]["backups"][0]["path"] == orphan
+    assert listed["hubs"][1]["backups"][0]["extended_pan_id"] == "aabbccddeeff0011"
+    assert NETWORK_KEY not in json.dumps(listed)
+
+    # Restored as <entry id>/<file>, or by its name alone (found in the
+    # one other directory that has it).
+    await _restore(hass, file=orphan, force=True, skip_backup=True)
+    assert fake_hub.maint.restored["extended_pan_id"] == "aabbccddeeff0011"
+    fake_hub.maint.restored = None
+    await _restore(hass, file=name, force=True, skip_backup=True)
+    assert fake_hub.maint.restored["extended_pan_id"] == "aabbccddeeff0011"
+    other = _orphan(hass, "01JOTHERENTRY", "1122334455667788")
+    assert other.split("/")[1] == name
+    with pytest.raises(ServiceValidationError, match="several hubs"):
+        await _restore(hass, file=name, force=True, skip_backup=True)
+
+    # Nothing outside the backups.
+    for bad in (f"{ORPHAN}/../../secrets.yaml", f"../{ORPHAN}/{name}", f"{ORPHAN}/.."):
+        with pytest.raises(ServiceValidationError, match="outside"):
+            await _restore(hass, file=bad, force=True, skip_backup=True)
+    secret = tmp_path / "secret.json"
+    secret.write_text(json.dumps(ocb()))
+    (_dir(hass, config_entry) / "link.json").symlink_to(secret)
+    with pytest.raises(ServiceValidationError, match="not in the hubs' backups"):
+        await _restore(hass, file="link.json", force=True, skip_backup=True)
+    with pytest.raises(ServiceValidationError, match="no backup"):
+        await _restore(hass, file=f"{ORPHAN}/missing.json", force=True, skip_backup=True)
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_delete_backups(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, backups_dir: Path
+) -> None:
+    orphan = _orphan(hass)
+    _orphan(hass, ext_pan_id="1122334455667788")
+    await _setup(hass, config_entry)
+    sensor = _sensor(hass, config_entry)
+    assert len(hass.states.get(sensor).attributes["orphaned_backups"]) == 2
+
+    async def delete(**data: Any) -> dict[str, Any]:
+        return await hass.services.async_call(
+            DOMAIN, "delete_backups", data, blocking=True, return_response=True
+        )
+
+    with pytest.raises(ServiceValidationError, match="confirm"):
+        await delete(entry_id=ORPHAN, confirm=False)
+    for bad in ({"entry_id": "../x"}, {"entry_id": ORPHAN, "file": "../x.json"}):
+        with pytest.raises(vol.Invalid):
+            await delete(**bad, confirm=True)
+    with pytest.raises(ServiceValidationError, match="no backups"):
+        await delete(entry_id="01JNOSUCHENTRY", confirm=True)
+
+    res = await delete(entry_id=ORPHAN, file=orphan.split("/")[1], confirm=True)
+    assert res["deleted"] == [orphan.split("/")[1]]
+    assert len(hass.states.get(sensor).attributes["orphaned_backups"]) == 1
+    res = await delete(entry_id=ORPHAN, confirm=True)
+    assert len(res["deleted"]) == 1
+    assert not (backups_dir / ORPHAN).exists()
+    assert hass.states.get(sensor).attributes["orphaned_backups"] == []
+
+    # This hub's own backups too.
+    await _backup_now(hass)
+    await delete(entry_id=config_entry.entry_id, confirm=True)
+    assert _files(hass, config_entry) == []
+    assert hass.states.get(sensor).attributes["backups"] == []
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_removing_the_entry_keeps_its_backups(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    name = (await _backup_now(hass))["backups"][config_entry.entry_id]["file"]
+    assert await hass.config_entries.async_remove(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert _files(hass, config_entry) == [name]
 
 
 async def test_backup_options(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 
 import voluptuous as vol
 
@@ -267,8 +268,23 @@ async def async_unload_entry(hass: HomeAssistant, entry: ZigbeeRsHubConfigEntry)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """The entry is deleted: its repair issues go too (the crash issue persists)."""
+    """The entry is deleted: its repair issues go too (the crash issue persists).
+
+    Its backups stay: the network's keys and frame counters are what a
+    replacement radio or a re-added hub needs (`restore_backup` with
+    `<entry id>/<file>`); `delete_backups` deletes them.
+    """
     async_delete_entry_issues(hass, entry.entry_id)
+    directory = os.path.join(backup.backups_root(hass), entry.entry_id)
+    if await hass.async_add_executor_job(os.path.isdir, directory):
+        _LOGGER.info(
+            "The backups of the removed hub %s stay in %s (restore_backup with "
+            "%s/<file>; delete_backups deletes them)",
+            entry.title,
+            directory,
+            entry.entry_id,
+        )
+        await backup.async_reload_all(hass)
 
 
 async def async_remove_config_entry_device(

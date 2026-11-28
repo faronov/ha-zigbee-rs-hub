@@ -147,6 +147,8 @@ TO_REDACT: Final = {
 # Backups of the hub's network and data, kept in Home Assistant (backup.py).
 SERVICE_BACKUP_NOW: Final = "backup_now"
 SERVICE_RESTORE_BACKUP: Final = "restore_backup"
+SERVICE_LIST_BACKUPS: Final = "list_backups"
+SERVICE_DELETE_BACKUPS: Final = "delete_backups"
 CONF_BACKUP_INTERVAL: Final = "backup_interval"
 CONF_BACKUP_KEEP: Final = "backup_keep"
 CONF_BACKUP_ON_CHANGE: Final = "backup_on_change"
