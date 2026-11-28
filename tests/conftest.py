@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.zigbee_rs_hub import backup
 from custom_components.zigbee_rs_hub.const import CONF_PATH, DOMAIN
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_TOKEN
 from homeassistant.core import HomeAssistant
@@ -23,6 +25,14 @@ def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
 @pytest.fixture(autouse=True)
 def local_sockets(socket_enabled: None) -> None:
     """The fake hub listens on 127.0.0.1 (HA's plugin allows only that host)."""
+
+
+@pytest.fixture(autouse=True)
+def backups_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Every test's backups in its own directory, not the shared testing config's `.storage`."""
+    root = tmp_path / "zigbee_rs_hub_backups"
+    monkeypatch.setattr(backup, "backups_root", lambda hass: str(root))
+    return root
 
 
 @pytest.fixture(autouse=True)

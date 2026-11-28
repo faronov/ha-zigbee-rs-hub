@@ -14,11 +14,6 @@ on:
         required: false
         default: ""
 
-env:
-  # The hub the end-to-end tests run against: the workflow input, else the
-  # repository variable HUB_REF, else the latest hub release.
-  HUB_REF: ${{ inputs.hub_ref || vars.HUB_REF || 'hub-v0.4.1' }}
-
 permissions:
   contents: read
 
@@ -40,9 +35,18 @@ jobs:
       - run: python -m pytest -v
 
   e2e:
-    name: End to end against hubctl --sim serve (ZRHP and EZSP)
+    name: End to end against hubctl --sim serve ${{ matrix.hub_ref }} (ZRHP and EZSP)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The hubs the end-to-end tests run against: the workflow input, else
+        # the repository variable HUB_REF, else the hub releases the
+        # integration supports (hub 0.4.2 is API 1.4: a restore answers the
+        # replaced network's backup as a summary, `previous_backup`).
+        hub_ref: ${{ fromJSON((inputs.hub_ref || vars.HUB_REF) && format('["{0}"]', inputs.hub_ref || vars.HUB_REF) || '["hub-v0.4.1", "hub-v0.4.2"]') }}
     env:
+      HUB_REF: ${{ matrix.hub_ref }}
       HUBCTL: ${{ github.workspace }}/zigbee-rs-hub/target/debug/hubctl
       HUB_REPO: ${{ github.workspace }}/zigbee-rs-hub
     steps:
@@ -73,9 +77,9 @@ jobs:
       - name: hubctl, zdefc and the hub's example definitions are there
         run: test -x "$HUBCTL" && test -x "$(dirname "$HUBCTL")/zdefc" && test -d "$HUB_REPO/definitions/examples"
       - name: End to end on the ZRHP backend (hubctl --sim serve)
-        run: python -m pytest -v tests/test_e2e_hubctl.py tests/test_e2e_network.py tests/test_e2e_ota.py
+        run: python -m pytest -v tests/test_e2e_hubctl.py tests/test_e2e_network.py tests/test_e2e_ota.py tests/test_e2e_backup.py
       - name: End to end on the EZSP backend (hubctl --backend ezsp --sim serve)
-        run: HUBCTL_BACKEND=ezsp python -m pytest -v tests/test_e2e_hubctl.py tests/test_e2e_network.py
+        run: HUBCTL_BACKEND=ezsp python -m pytest -v tests/test_e2e_hubctl.py tests/test_e2e_network.py tests/test_e2e_backup.py
 
   hassfest:
     name: hassfest

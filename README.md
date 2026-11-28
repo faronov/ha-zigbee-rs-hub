@@ -59,9 +59,128 @@ has, and the integration maps them 1:1 onto HA platforms.
   from the hub's web UI (Updates tab) or with `hubctl ota-upload` /
   `ota-stream`. The 4 MB images have no Zigbee OTA (no `ota` in
   `hub/info`): no update entities.
+- **Backups of the network in Home Assistant**: the hub's Open ZigBee
+  Coordinator Backup **with the keys** (`network/backup`: network key,
+  Trust Center and device link keys, frame counters, devices and the hub's
+  groups) plus a read-only snapshot of the hub's other data (device
+  records with their names, automations, reporting defaults, time zone,
+  user definitions' list, OTA settings: the hub has no API that exports
+  or imports them), kept as
+  `.storage/zigbee_rs_hub_backups/<entry id>/<UTC time>_<reason>.json`
+  (mode 0600, directory 0700). Home Assistant's own backups include
+  `.storage`, so they carry these files too (keep HA's backups private;
+  its automatic backups are encrypted by default since 2025.1). The
+  options are in *Configure* → *Backups*. A backup is taken every
+  **24 h** (*Hours between scheduled backups*, 0: none; HA checks
+  hourly, the first time five minutes after set-up), **two minutes after a
+  change** (a device joined or was removed, the channel changed, a network
+  was formed, restored or imported; *Back up after network
+  changes*), before a restore and before a radio firmware update, and by
+  **`zigbee_rs_hub.backup_now`**; the newest **10** are kept
+  (*Backups to keep*): scheduled and on-change backups are deleted
+  before the others (those before a restore or a firmware update, the
+  replaced networks', manual ones), and the file a restore reads never is.
+  Only a backup with the network key is kept (a hub
+  whose NCP locks the key export cannot be backed up). A **Last backup**
+  diagnostic sensor on the hub device shows when, with the file, reason,
+  devices, PAN, extended PAN ID and channel, the stored files and the last
+  attempt's error, and `orphaned_backups`, the backups of removed hubs.
+  Keys are never logged nor shown in states or diagnostics. Automatic
+  backups need the network up.
+- **Backups outlive the hub's entry**: deleting the integration entry
+  keeps `.storage/zigbee_rs_hub_backups/<entry id>/` (a disaster-recovery
+  asset: a replacement dongle or a re-added hub gets another entry ID, and
+  the old backups are what restores its network). **`zigbee_rs_hub.list_backups`**
+  (administrators) lists every hub's backups, those of removed entries
+  too, with the `<entry id>/<file>` path `restore_backup` takes (no keys);
+  **`zigbee_rs_hub.delete_backups`** (administrators; `entry_id`, an
+  optional `file`, `confirm`) deletes a hub's backups or one of them. The
+  files hold the network's keys: delete those of a network you no longer
+  run.
+- **`zigbee_rs_hub.restore_backup`** (administrators; `file`: a name from
+  the sensor's `backups` — a name only in another hub's backups is found
+  there —, `<entry id>/<file>` of any hub's backups, also a removed
+  one's, or a path HA may read, also a ZHA or Zigbee2MQTT backup file;
+  nothing outside the backup directories without `allowlist_external_dirs`)
+  puts a backup's network onto the hub's radio
+  with `network/restore`, the devices sent in batches of 8 as the hub's web
+  UI does. **It replaces the network on the radio**: only to recover this
+  network or move it to this hub, never while another coordinator runs
+  it. The running network is backed up first (`skip_backup` skips that,
+  here and on the hub), and the hub's own backup of the network it
+  replaced (also when a restore fails after the leave) is kept as a
+  `replaced` file: hub 0.4.1 answers it with the restore, hub 0.4.2 (API
+  1.4) answers a summary without keys (`previous_backup`) and the file is
+  fetched from `network/backup/replaced` (or `network/backup/last`). The
+  hub's safety rules apply unchanged: a radio that runs or stores a
+  network needs `force` (refused before any backup is taken), records of
+  another network on the hub
+  `confirm`, an EmberZNet radio's one-time IEEE token
+  `confirm_ieee_write_once`; `allow_ieee_change: false` keeps the radio's
+  IEEE. Only the network is restored: names, automations and settings of
+  the snapshot are for reference.
+- **Hub firmware** (`update`, on the hub device) on hubs with the
+  self-update API (`firmware` in `hub/info` `maintenance`: the SONOFF
+  Dongle Max, `zrh-donglem` 0.3.0 or newer): the installed version from
+  `hub/info`, the newest `hub-v*` release of
+  [faronov/zigbee-rs-hub](https://github.com/faronov/zigbee-rs-hub/releases)
+  (checked 90 s after set-up, then every 12 h, and by *Check for updates*;
+  pre-releases are skipped), its release notes and link. The image is the
+  one `release-manifest.json` lists for this hub: the board whose
+  `firmware` is the running image's (`zrh-donglem`), of the same edition
+  (`devtools` or standard, `hub/info` `edition`) and PSRAM variant
+  (`hub/system`). Install downloads it in Home Assistant, checks its
+  SHA-256 against the manifest and the release's `SHA256SUMS`, uploads it
+  in 4 KiB chunks (`firmware/begin`, `chunk`, `end`: the hub checks the
+  image again and selects it) with progress, reboots the hub
+  (`hub/reboot`) and waits for it to come back with the new version;
+  *Back up* takes a backup first. An install that fails or is cancelled
+  aborts its upload (`firmware/abort`); an upload left on the hub (the
+  connection dropped) is aborted by the next install when its `written`
+  does not move for a few seconds, while another client's upload that
+  goes on is not touched. A Dongle Max still holding SONOFF's
+  application in the other slot (its first self-update) is updated only
+  with *Configure* → *Hub firmware* → *Allow the first hub update to
+  replace SONOFF's firmware* (shown for such hubs only): afterwards the way back to SONOFF's firmware is USB only.
+  Hubs without the API get no entity: the ESP32-S3 Thread Border Router
+  hub (its 8 MB layout has A/B slots, but no update API; flash it with
+  the web flasher or `esptool`) and the 4 MB layout (no second slot).
+- **Radio firmware** (`update`, on the hub device) on hubs with the NCP
+  updater (`ncp_update` in `maintenance`: the SONOFF Dongle Max's MG24
+  through its Gecko bootloader, hub firmware 0.4.2 or newer): the radio's
+  firmware from `network/info` (`EmberZNet 7.4.5.0`, or the zigbee-rs ZRHP
+  NCP's version as it reports it, `0.1.4-rc.1` included, so that the final
+  `0.1.4` is newer). A newer `ncp-v*` release of
+  [faronov/zigbee-rs](https://github.com/faronov/zigbee-rs/releases)
+  (pre-releases are skipped) is offered only while the radio runs the
+  zigbee-rs NCP, with the Dongle-M's image from its
+  `release-manifest.json`: the `gecko_images` entry of board
+  `sonoff-dongle-m-mg24-ncp`, chip family EFR32MG24 and `kind:
+  application` (`efr32mg24-ncp-sonoff-dongle-m.gbl` since `ncp-v0.1.3`;
+  its version from `app_version`). The release's NV clear
+  (`efr32mg24-nv-clear.gbl`, `kind: maintenance`, which erases the
+  network's storage) is never offered.
+  Switching from SONOFF's EmberZNet to the zigbee-rs NCP, or back, is not
+  an update: **`zigbee_rs_hub.ncp_update`** (administrators) takes any
+  `.gbl` by `url` or `path` (optional `sha256`), uploads it in 4 KiB
+  chunks for the hub to check (`ncp/update/begin`, `chunk`, `end`;
+  `upload_only` stops there and reports what the image is), then, with
+  `confirm`, backs up the network in Home Assistant (refused if that
+  fails, unless `force`, which also lets the hub flash without its own
+  backup) and starts the flash (`ncp/update/start`; `foreign` for any
+  image but a zigbee-rs ZRHP NCP application, such as SONOFF's EmberZNet or
+  an NV clear; `restore: false` leaves the kept network off the new
+  firmware). The hub backs up and keeps the network itself, flashes,
+  restarts on the new firmware and restores the network; the action waits
+  for that (minutes) and answers the hub's update state. See
+  [Replacing the MG24 firmware](https://github.com/faronov/zigbee-rs-hub/blob/main/docs/dongle-max.md#replacing-the-mg24-firmware-zigbee-rs-zrhp)
+  for the images and the way back.
 - Services: `zigbee_rs_hub.permit_join` (duration, Green Power window, a
   router to join through), `zigbee_rs_hub.reinterview_device`,
-  `zigbee_rs_hub.reconfigure_device`, `zigbee_rs_hub.update_catalog`.
+  `zigbee_rs_hub.reconfigure_device`, `zigbee_rs_hub.update_catalog`;
+  for administrators `zigbee_rs_hub.backup_now`,
+  `zigbee_rs_hub.restore_backup`, `zigbee_rs_hub.list_backups`,
+  `zigbee_rs_hub.delete_backups` and `zigbee_rs_hub.ncp_update` (above).
 - Migration from ZHA without pairing again
   ([`docs/migration.md`](https://github.com/faronov/zigbee-rs-hub/blob/main/docs/migration.md)):
   `zigbee_rs_hub.import_from_zha` reads ZHA's `zigbee.db` (zigpy schemas
@@ -159,7 +278,7 @@ has, and the integration maps them 1:1 onto HA platforms.
     change; sleepy ones find the network when they wake, some only after a
     rejoin.
 - Option **Sync the hub time zone from Home Assistant** (on for entries
-  made since it exists, off for older ones; Configure on the entry): on
+  made since it exists, off for older ones; *Configure* → *Time zone*): on
   every connection, when HA's time zone changes and when the option is
   turned on, the integration reads HA's zone (`Europe/Kyiv`), takes the
   POSIX TZ string from the last line of its TZif file (`zoneinfo`'s TZPATH,
@@ -240,6 +359,7 @@ the hub firmware ([zigbee-rs-hub releases](https://github.com/faronov/zigbee-rs-
 
 | Integration | Released with hub firmware | Hub firmware for all its features |
 |---|---|---|
+| 0.7.0 | — (this repository) | 0.4.2 (radio firmware update; the replaced network's backup from API 1.4 too); CI runs against `hub-v0.4.1` and `hub-v0.4.2` |
 | 0.6.1 | — (this repository; same code as 0.6.0) | 0.4.0 or newer; CI runs against `hub-v0.4.1` |
 | 0.6.0 | 0.4.0, 0.4.1 | 0.4.0 |
 | 0.5.0 | 0.3.0 | 0.3.0 |
@@ -264,9 +384,12 @@ What needs which hub firmware:
 | `import_from_z2m` | 0.4.0 |
 | Interview resumes sensor | 0.4.1 |
 | NCP log level | the next hub release (`network/ncp_log`, zigbee-rs NCPs) |
+| Backups in HA (`backup_now`, `restore_backup`, `list_backups`, `delete_backups`, Last backup sensor) | 0.1.3 (the replaced network's backup: 0.4.1 answers it, 0.4.2 summarises it) |
+| Hub firmware `update` entity (SONOFF Dongle Max) | 0.3.0 |
+| Radio firmware `update` entity, `ncp_update` (SONOFF Dongle Max) | 0.4.2 |
 
 Use the newest hub release with the newest integration; the end-to-end
-tests run against the hub release named in `HUB_REF` of
+tests run against the hub releases in the `e2e` job's matrix of
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
 ## Installation
@@ -359,6 +482,10 @@ From then on HACS tracks the installed version.
 | `bindings/create`, `bindings/delete`, `bindings/read`, `bindings/list`, `groups/create`, `groups/delete`, `groups/add_member`, `groups/remove_member`, `groups/list`, `devices/get` (endpoints) | `bind`, `unbind`, `read_bindings`, `group_*` services |
 | `mqtt/config/get`, `mqtt/config/set`, `mqtt/status`, `network/set_tx_power`, `network/ncp_log`, `network/change_channel`, event `network_updated` → `network/info` | the options flow's MQTT bridge step, hub settings entities (administrators), `change_channel` service |
 | `network/import/preview`, `network/import` with Zigbee2MQTT's files | `import_from_z2m` service (the files read in HA as `hubctl import z2m` reads them), then the areas of Zigbee2MQTT's MQTT devices |
+| `network/backup {keys: true}`; events `device_added`, `device_removed`, `network_updated` | backup files, **Last backup** sensor, `backup_now` service, scheduled and on-change backups |
+| `network/restore {backup, more}`, then `{devices, more}` batches; the answer's or error frame's `backup` (hub 0.4.1) or `previous_backup` → `network/backup/replaced {ext_pan_id}` / `network/backup/last` (API 1.4) | `restore_backup` service; the replaced network's backup kept |
+| `hub/system`, `firmware/status`, `firmware/begin`/`chunk`/`end`/`abort`, `hub/reboot` | **Hub firmware** `update` entity |
+| `ncp/update/status`, `ncp/update/begin`/`chunk`/`end`/`abort`/`start` | **Radio firmware** `update` entity, `ncp_update` service |
 
 ## Development and tests
 
@@ -386,6 +513,13 @@ default the checkout hubctl was built in). `tests/test_e2e_ota.py` runs
 settings and the Zigbee2MQTT import against `hubctl --sim serve` (with
 `--sim-devices`), and compares the integration's import document with
 `hubctl import z2m --out`.
+`tests/test_e2e_backup.py` takes a backup of the simulated network and
+restores it, then forms another network and restores the backup over it,
+checking the replaced network's backup that is kept (on hub 0.4.2 fetched
+after `previous_backup`). The simulated hub has neither the self-update API nor the
+NCP updater: the firmware entities and `ncp_update` are tested against the
+fake hub (`tests/fake_maintenance.py`, with a fake GitHub API serving
+releases and their assets).
 
 ```sh
 python3.14 -m venv .venv            # or: uv venv --python 3.14 .venv
@@ -393,18 +527,19 @@ python3.14 -m venv .venv            # or: uv venv --python 3.14 .venv
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 .venv/bin/python -m pytest
 # end to end against the simulated hub (zigbee-rs-hub/ is git-ignored):
-git clone --branch hub-v0.4.1 https://github.com/faronov/zigbee-rs-hub.git
+git clone --branch hub-v0.4.2 https://github.com/faronov/zigbee-rs-hub.git
 (cd zigbee-rs-hub && cargo build -p hubctl -p zdefc)
 HUBCTL=$PWD/zigbee-rs-hub/target/debug/hubctl .venv/bin/python -m pytest
 # the same on the EZSP backend's simulated NCP:
 HUBCTL=$PWD/zigbee-rs-hub/target/debug/hubctl HUBCTL_BACKEND=ezsp \
-    .venv/bin/python -m pytest tests/test_e2e_hubctl.py tests/test_e2e_network.py
+    .venv/bin/python -m pytest tests/test_e2e_hubctl.py tests/test_e2e_network.py tests/test_e2e_backup.py
 ```
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs ruff and
-pytest, the end-to-end tests on both backends against the hub release in
-`HUB_REF` (a workflow input or repository variable overrides it), hassfest
-and the HACS validation.
+pytest, the end-to-end tests on both backends against each hub release of
+the `e2e` job's matrix (`hub-v0.4.1`, `hub-v0.4.2`; the workflow input
+`hub_ref` or the repository variable `HUB_REF` runs one ref instead),
+hassfest and the HACS validation.
 
 ### Releasing
 
@@ -428,6 +563,12 @@ and the HACS validation.
 - Renaming a device in HA does not rename it on the hub (`devices/update`).
 - User definitions and Green Power bindings are not exposed in HA, nor are
   the catalog settings (`catalog/config`); use the hub's own tools for them.
+- Backups restore the network only: the hub has no export or import of its
+  other data (names, automations, settings), so the backup's `hub_data`
+  snapshot is for reference.
+- No firmware update from HA for the ESP32-S3 hub (no self-update API) nor
+  for its ESP32-H2 NCP (no NCP update API on the hub: the H2 is flashed
+  over its own USB port).
 
 ## License
 

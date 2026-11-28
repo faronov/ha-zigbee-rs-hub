@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 
 import voluptuous as vol
 
@@ -27,7 +28,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 
-from . import network_services, zha_import
+from . import backup, firmware, network_services, zha_import
 from .api import HubError, InvalidAuth
 from .const import (
     ATTR_BASE_URL,
@@ -204,6 +205,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(DOMAIN, SERVICE_REINTERVIEW, reinterview, DEVICE_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_RECONFIGURE, reconfigure, DEVICE_SCHEMA)
     network_services.async_setup_services(hass)
+    backup.async_setup_services(hass)
+    firmware.async_setup_services(hass)
     return True
 
 
@@ -222,8 +225,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ZigbeeRsHubConfigEntry) 
     entry.runtime_data = hub
     _adopt_coordinator_ieee(hass, entry, hub)
     entry.async_on_unload(hub.async_stop)
+    await hub.backups.async_load()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    for cancel in hub.catalog.async_start():
+    for cancel in [*hub.catalog.async_start(), *hub.backups.async_start()]:
         entry.async_on_unload(cancel)
     for cancel in hub.monitor.async_start():
         entry.async_on_unload(cancel)
@@ -264,8 +268,23 @@ async def async_unload_entry(hass: HomeAssistant, entry: ZigbeeRsHubConfigEntry)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """The entry is deleted: its repair issues go too (the crash issue persists)."""
+    """The entry is deleted: its repair issues go too (the crash issue persists).
+
+    Its backups stay: the network's keys and frame counters are what a
+    replacement radio or a re-added hub needs (`restore_backup` with
+    `<entry id>/<file>`); `delete_backups` deletes them.
+    """
     async_delete_entry_issues(hass, entry.entry_id)
+    directory = os.path.join(backup.backups_root(hass), entry.entry_id)
+    if await hass.async_add_executor_job(os.path.isdir, directory):
+        _LOGGER.info(
+            "The backups of the removed hub %s stay in %s (restore_backup with "
+            "%s/<file>; delete_backups deletes them)",
+            entry.title,
+            directory,
+            entry.entry_id,
+        )
+        await backup.async_reload_all(hass)
 
 
 async def async_remove_config_entry_device(
