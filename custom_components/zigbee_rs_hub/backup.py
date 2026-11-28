@@ -303,11 +303,12 @@ def _inside(root: str, path: str) -> bool:
     return os.path.commonpath([real_root, os.path.realpath(path)]) == real_root
 
 
-def _locate(root: str, entry_id: str, file: str) -> str:
+def _locate(root: str, entry_id: str, file: str, live: frozenset[str] = frozenset()) -> str:
     """The path of a stored backup.
 
-    `<entry id>/<file>`, or `<file>` of this hub's, else of the one other
-    hub that has it.
+    `<entry id>/<file>`, or `<file>` of this hub's, else of the one removed
+    hub (not in `live`) that has it: another current hub's file only by
+    `<entry id>/<file>`.
     """
     folder, sep, name = file.partition("/")
     if sep:
@@ -323,6 +324,7 @@ def _locate(root: str, entry_id: str, file: str) -> str:
                 d
                 for d in folders
                 if d != entry_id
+                and d not in live
                 and _ENTRY_ID.match(d)
                 and os.path.isfile(os.path.join(root, d, file))
             ]
@@ -624,8 +626,9 @@ class BackupManager:
         a removed entry.
         """
         if in_root_name(file):
+            live = frozenset(e.entry_id for e in self.hass.config_entries.async_entries(DOMAIN))
             return await self.hass.async_add_executor_job(
-                _locate, self.root, self.hub.entry.entry_id, file
+                _locate, self.root, self.hub.entry.entry_id, file, live
             )
         if not self.hass.config.is_allowed_path(file):
             raise ServiceValidationError(
@@ -644,6 +647,7 @@ class BackupManager:
         confirm_ieee_write_once: bool = False,
         allow_ieee_change: bool = True,
         skip_backup: bool = False,
+        allow_running_network: bool = False,
     ) -> dict[str, Any]:
         """Put a backup's network onto the hub's NCP (`network/restore`)."""
         path = await self.async_path_of(file)
@@ -663,6 +667,12 @@ class BackupManager:
         if not complete(net):
             raise ServiceValidationError(f"{file} has no network key: it cannot be restored")
         hub = self.hub
+        if not allow_running_network and (other := self._runs_elsewhere(net, path)):
+            raise ServiceValidationError(
+                f"{file} is the network of {other}: restoring it here would run two "
+                "coordinators of one network. Stop that hub (or move its network away) "
+                "first, then set allow_running_network"
+            )
         state = hub.network.get("state")
         if not force and state in NETWORK_STATES:
             # The hub refuses as well, but only after the backup below.
@@ -753,6 +763,31 @@ class BackupManager:
             )
             return None
 
+    def _runs_elsewhere(self, net: dict[str, Any], path: str) -> str | None:
+        """Another current hub that owns this backup or runs its network."""
+        own = self.hub.entry.entry_id
+        root = os.path.realpath(self.root)
+        real = os.path.realpath(path)
+        folder = None
+        if os.path.commonpath([root, real]) == root:
+            folder = os.path.relpath(real, root).split(os.sep, 1)[0]
+        epid = _hex(net.get("extended_pan_id"))
+        ieee = _hex(net.get("coordinator_ieee"))
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            if entry.entry_id == own:
+                continue
+            if entry.entry_id == folder:
+                return entry.title
+            other = getattr(entry, "runtime_data", None)
+            network = getattr(other, "network", None)
+            if not isinstance(network, dict) or network.get("state") not in NETWORK_STATES:
+                continue
+            if epid is not None and _hex(network.get("ext_pan_id")) == epid:
+                return entry.title
+            if ieee is not None and _hex(getattr(other, "coordinator_ieee", None)) == ieee:
+                return entry.title
+        return None
+
     async def _fetch_replaced(self, previous: dict[str, Any]) -> dict[str, Any] | None:
         """The replaced network's backup a `previous_backup` summary names."""
         client = self.hub.client
@@ -816,6 +851,7 @@ RESTORE_SCHEMA = vol.Schema(
         vol.Optional("confirm_ieee_write_once", default=False): cv.boolean,
         vol.Optional("allow_ieee_change", default=True): cv.boolean,
         vol.Optional("skip_backup", default=False): cv.boolean,
+        vol.Optional("allow_running_network", default=False): cv.boolean,
     }
 )
 LIST_SCHEMA = vol.Schema({})
@@ -875,6 +911,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             confirm_ieee_write_once=data["confirm_ieee_write_once"],
             allow_ieee_change=data["allow_ieee_change"],
             skip_backup=data["skip_backup"],
+            allow_running_network=data["allow_running_network"],
         )
 
     async def list_backups(call: ServiceCall) -> ServiceResponse:

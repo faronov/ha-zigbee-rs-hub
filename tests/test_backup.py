@@ -485,6 +485,39 @@ async def test_backups_of_a_removed_entry(
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 
+async def test_restore_refuses_another_current_hubs_network(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    other = MockConfigEntry(domain=DOMAIN, title="Hub A", entry_id="01JOTHERHUB")
+    other.add_to_hass(hass)
+    theirs = _orphan(hass, other.entry_id, "1122334455667788")
+    name = theirs.split("/")[1]
+
+    # A current hub's file is never found by its name alone ...
+    with pytest.raises(ServiceValidationError, match="no backup"):
+        await _restore(hass, file=name, force=True, skip_backup=True)
+    # ... and named in full it needs allow_running_network.
+    with pytest.raises(ServiceValidationError, match="network of Hub A"):
+        await _restore(hass, file=theirs, force=True, skip_backup=True)
+    assert fake_hub.maint.restored is None
+    await _restore(hass, file=theirs, force=True, skip_backup=True, allow_running_network=True)
+    assert fake_hub.maint.restored["extended_pan_id"] == "1122334455667788"
+
+    # A removed hub's backup of the network another hub runs: refused too.
+    fake_hub.maint.restored = None
+    orphan = _orphan(hass, ext_pan_id="aabbccddeeff0011")
+    other.runtime_data = type(
+        "Running", (), {"network": {"state": "up", "ext_pan_id": "AA:BB:CC:DD:EE:FF:00:11"}}
+    )()
+    with pytest.raises(ServiceValidationError, match="network of Hub A"):
+        await _restore(hass, file=orphan, force=True, skip_backup=True)
+    other.runtime_data.network["state"] = "down"
+    await _restore(hass, file=orphan, force=True, skip_backup=True)
+    assert fake_hub.maint.restored["extended_pan_id"] == "aabbccddeeff0011"
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
 async def test_delete_backups(
     hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, backups_dir: Path
 ) -> None:

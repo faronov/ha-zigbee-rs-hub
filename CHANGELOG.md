@@ -86,7 +86,7 @@ the hub firmware each version needs.
 - **Backups outlive the hub's entry** (a replacement dongle or a re-added
   hub gets another entry ID): removing the entry keeps its backups;
   `restore_backup` takes `<entry id>/<file>` of any hub's backups (a plain
-  name only another hub's backups have is found there; paths are checked
+  name only a removed hub's backups have is found there; paths are checked
   against traversal and symbolic links), the Last backup sensor lists the
   removed hubs' backups (`orphaned_backups`), and the admin actions
   `zigbee_rs_hub.list_backups` (every hub's backups, no keys) and
@@ -100,7 +100,10 @@ the hub firmware each version needs.
   answered with the restore by hub 0.4.1, fetched with
   `network/backup/replaced` (or `network/backup/last`) after hub 0.4.2's
   `previous_backup` summary. Without `force`, a radio that runs or stores a
-  network is refused before any backup is taken.
+  network is refused before any backup is taken. A backup of another
+  current hub, or of the network another hub runs (same extended PAN ID or
+  coordinator IEEE), is refused unless `allow_running_network`: two
+  coordinators of one network break it.
 - **Hub firmware update** (SONOFF Dongle Max, `zrh-donglem` 0.3.0 or newer):
   an `update` entity on the hub device offers the newest `hub-v*` release
   of zigbee-rs-hub, picks this hub's image from the release manifest,

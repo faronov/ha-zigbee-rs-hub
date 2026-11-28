@@ -1018,6 +1018,10 @@
         "skip_backup": {
           "name": "Skip the backup",
           "description": "Do not back up the running network first (neither in Home Assistant nor on the hub)."
+        },
+        "allow_running_network": {
+          "name": "Another hub's network",
+          "description": "The backup belongs to another current hub, or that hub runs its network: restore anyway (only after that hub was stopped or moved to another network)."
         }
       }
     },

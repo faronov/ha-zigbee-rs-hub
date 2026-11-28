@@ -379,6 +379,10 @@ restore_backup:
       default: false
       selector:
         boolean:
+    allow_running_network:
+      default: false
+      selector:
+        boolean:
 list_backups:
 delete_backups:
   fields:
