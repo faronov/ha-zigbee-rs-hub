@@ -670,10 +670,10 @@
       "message": "More than one zigbee-rs hub is loaded: pick one."
     },
     "removal_pending": {
-      "message": "Removal pending: {name} will be removed when it wakes up (until {deadline}). Wake it (press a button on it) to remove it sooner; Settings → System → Repairs can force or cancel the removal."
+      "message": "Removal pending: {name} will be removed when it wakes up (until {deadline}). Wake it (press a button on it) to remove it sooner; open the issue “Removal of {name} is pending” in Settings to force or cancel the removal."
     },
     "removal_failed": {
-      "message": "{name} was not removed: {message}. It stays; Settings → System → Repairs offers to force its removal."
+      "message": "{name} was not removed: {message}. It stays; open the issue “{name} could not be removed” in Settings to force its removal."
     },
     "removal_cancel_unsupported": {
       "message": "Cancelling a removal needs hub firmware 0.4.4 or newer (API 1.6)."

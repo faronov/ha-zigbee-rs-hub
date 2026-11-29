@@ -21,7 +21,9 @@ the hub firmware each version needs.
     … will be removed when it wakes up (until …)" and the repair issue
     **Removal of … is pending** shows it (fix: remove it now with force, or
     keep it). When the hub removed it (`device_removal`, `device_removed`)
-    it goes from HA and the issue goes;
+    it goes from HA and the issue goes, also when it confirmed while the
+    answer was on its way, and at the reconnect when it was removed while
+    HA was disconnected from the hub;
   - a device that does not leave (`remove_failed`: an offline mains device,
     a sleeping one that did not wake up in time, a refusal) stays: Delete
     device shows the hub's reason, and the repair issue **… could not be

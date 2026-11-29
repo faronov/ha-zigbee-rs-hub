@@ -550,6 +550,19 @@ class ZigbeeRsHub:
             self._remove_device(device_id)
 
     @callback
+    def removed_while_away(self, device_id: str) -> None:
+        """A device whose removal waited is missing from a reconnect's snapshot.
+
+        The hub removed it while HA was not connected: it goes from HA too
+        (its entities with it; created again if it is paired again).
+        """
+        if device_id in self.devices:
+            return
+        self._ha_removed.discard(device_id)
+        self._created = {u for u in self._created if u.rsplit(":", 2)[0] != device_id}
+        self._remove_device(device_id)
+
+    @callback
     def _remove_entity(self, uid: str) -> None:
         rec = self.entities.pop(uid, None)
         self.states.pop(uid, None)
@@ -822,7 +835,8 @@ class ZigbeeRsHub:
         API 1.6 answers `removing` (with `deadline`) while the removal waits
         for a sleeping device, and the error `remove_failed` (`HubApiError`)
         when the device did not leave; older hubs answer `null` (removed).
-        The monitor shows what the answer says.
+        A device gone from the hub by the time the answer is read is
+        `removed`, whatever the answer. The monitor shows what it says.
         """
         if self.client is None or not self.connected:
             raise HomeAssistantError(f"zigbee-rs hub at {self.url} is not connected")
@@ -832,13 +846,19 @@ class ZigbeeRsHub:
                 "devices/remove", timeout=COMMAND_TIMEOUT, device=device_id, **params
             )
         except HubApiError as err:
-            self.monitor.removal_answered(device_id, None, err)
-            raise
+            if device_id in self.devices:
+                self.monitor.removal_answered(device_id, None, err)
+                raise
+            result = None
         except HubError as err:
             self.monitor.removal_answered(device_id, None, err)
             raise HomeAssistantError(f"devices/remove failed: {err}") from err
         answer = result if isinstance(result, dict) and result.get("status") else None
-        answer = answer or {"status": "removed"}
+        if answer is None or device_id not in self.devices:
+            # Gone from the hub whatever the answer said: the device confirmed
+            # while the answer was on its way, and its `device_removal` and
+            # `device_removed` were read before the request resumed.
+            answer = {"status": "removed"}
         self.monitor.removal_answered(device_id, answer)
         return answer
 

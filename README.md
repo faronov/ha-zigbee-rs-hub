@@ -319,7 +319,8 @@ has, and the integration maps them 1:1 onto HA platforms.
   leave request waits until it wakes up: Delete device says "Removal
   pending: … will be removed when it wakes up (until …)", the device stays
   in HA with the repair issue **Removal of … is pending**, and goes from HA
-  when the hub removed it (`device_removal`, `device_removed`). A device
+  when the hub removed it (`device_removal`, `device_removed`; one the hub
+  removed while HA was disconnected from it goes at the reconnect). A device
   that does not leave (an offline mains device, a sleeping one that did not
   wake up in time, a refusal: `remove_failed`) stays: Delete device shows
   the hub's reason and the repair issue **… could not be removed** offers

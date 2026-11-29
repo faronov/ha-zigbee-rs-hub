@@ -414,7 +414,7 @@ class FakeHub:
         self.import_stored = True
         self.command_errors: dict[str, dict[str, str]] = {}
         # API 1.6 `devices/remove` per device: `confirm` (default),
-        # `sleeping` or `fail` (see `_remove`).
+        # `sleeping`, `race` or `fail` (see `_remove`).
         self.removal: dict[str, str] = {}
         # Backups, restore, the hub's and the NCP's firmware updates.
         self.maint = FakeMaintenance(self)
@@ -466,7 +466,8 @@ class FakeHub:
         """`devices/remove`: before API 1.6 the device goes at once; since,
         as the hub's: `removal` picks what each device does (`confirm`, the
         default; `sleeping`: its request waits, `end_removal` ends it;
-        `fail`: no answer within 15 s)."""
+        `race`: asleep, but it confirms right after the `removing` answer,
+        read together with it; `fail`: no answer within 15 s)."""
         dev = req.get("device")
         if dev not in self.devices:
             await err("not_found", f"no device {dev}")
@@ -487,12 +488,14 @@ class FakeHub:
             await self._forget(dev, answer=ok({"status": "removed"}))
             return
         mode = self.removal.get(dev, "confirm")
-        wait = 3600.0 if mode == "sleeping" else 15.0
+        wait = 3600.0 if mode in ("sleeping", "race") else 15.0
         await self._set_removal(
             dev, removal="removing", removal_since=NOW, removal_deadline=NOW + wait
         )
-        if mode == "sleeping":
+        if mode in ("sleeping", "race"):
             await ok({"status": "removing", "deadline": NOW + wait})
+            if mode == "race":
+                await self.end_removal(dev, "removed")
         elif mode == "fail":
             await self.end_removal(dev, "remove_failed", answer=lambda m: err("remove_failed", m))
         else:

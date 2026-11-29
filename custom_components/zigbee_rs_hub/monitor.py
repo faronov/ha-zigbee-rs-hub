@@ -312,8 +312,12 @@ class HubMonitor:
 
     @callback
     def _snapshot(self) -> None:
-        # A (re)connection: the new baseline, without events. The records
-        # say which removals still wait (the hub keeps them this run only).
+        # A (re)connection: the new baseline, without events. A device whose
+        # removal waited or failed and that the hub no longer lists was
+        # removed meanwhile: it goes from HA too. The records say which
+        # removals still wait (the hub keeps them this run only).
+        for dev_id in self._removal_devices() - set(self.hub.devices):
+            self.hub.removed_while_away(dev_id)
         self._asked.clear()
         known = set(self._devices) | set(self._stable_definition)
         self._devices = {
@@ -684,8 +688,9 @@ class HubMonitor:
         status = answer.get("status") if answer is not None else None
         if status == "removing":
             assert answer is not None
-            self._asked.add(dev_id)
-            self._removal_pending(dev_id, answer.get("deadline"))
+            if dev_id in self.hub.devices:
+                self._asked.add(dev_id)
+                self._removal_pending(dev_id, answer.get("deadline"))
         elif isinstance(error, HubApiError) and error.code == "remove_failed":
             self._removal_failed(dev_id, error.message)
         elif answer is not None:
@@ -694,6 +699,20 @@ class HubMonitor:
         else:
             # No answer: the record tells.
             self._check_device(dev_id)
+
+    @callback
+    def _removal_devices(self) -> set[str]:
+        """Devices whose removal Home Assistant waits for or shows (an issue)."""
+        devices = set(self._asked)
+        prefixes = tuple(
+            issue_id(kind, self._entry_id) + "_"
+            for kind in (ISSUE_REMOVAL_PENDING, ISSUE_REMOVAL_FAILED)
+        )
+        for (domain, ident), issue in ir.async_get(self.hass).issues.items():
+            dev_id = (issue.data or {}).get("device")
+            if domain == DOMAIN and ident.startswith(prefixes) and isinstance(dev_id, str):
+                devices.add(dev_id)
+        return devices
 
     @callback
     def _removal_outcome(self, event: dict[str, Any]) -> None:

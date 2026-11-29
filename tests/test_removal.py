@@ -15,11 +15,15 @@ from custom_components.zigbee_rs_hub.hub import RemovalIncomplete, find_device
 from homeassistant.components.repairs import repairs_flow_manager
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers import device_registry as dr, issue_registry as ir
+from homeassistant.helpers import (
+    device_registry as dr,
+    entity_registry as er,
+    issue_registry as ir,
+)
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
-from .fake_hub import LIGHT_DEV, NOW, REMOTE_DEV, SENSOR_DEV, FakeHub
+from .fake_hub import ACTION_UID, LIGHT_DEV, NOW, REMOTE_DEV, SENSOR_DEV, FakeHub
 from .test_init import wait_for
 
 
@@ -113,6 +117,59 @@ async def test_sleeping_device_removed_when_it_wakes_up(
     await fake_hub.end_removal(REMOTE_DEV, "removed")
     await wait_for(hass, lambda: device(hass, config_entry, REMOTE_DEV) is None)
     assert issue(hass, "removal_pending", config_entry, REMOTE_DEV) is None
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_confirmed_while_the_answer_was_on_its_way(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry
+) -> None:
+    """The `removing` answer, `device_removal` and `device_removed` read at
+    once: the events are handled before the request resumes."""
+    fake_hub.removal[REMOTE_DEV] = "race"
+    await setup(hass, fake_hub, config_entry, "1.6")
+    assert await delete(hass, config_entry, REMOTE_DEV)
+    assert device(hass, config_entry, REMOTE_DEV) is None
+    assert REMOTE_DEV not in config_entry.runtime_data.devices
+    assert issue(hass, "removal_pending", config_entry, REMOTE_DEV) is None
+    assert issue(hass, "removal_failed", config_entry, REMOTE_DEV) is None
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_removed_while_disconnected(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry
+) -> None:
+    fake_hub.removal[REMOTE_DEV] = "sleeping"
+    await setup(hass, fake_hub, config_entry, "1.6")
+    with pytest.raises(RemovalIncomplete):
+        await delete(hass, config_entry, REMOTE_DEV)
+    assert issue(hass, "removal_pending", config_entry, REMOTE_DEV) is not None
+    rec = dict(fake_hub.devices[REMOTE_DEV])
+    action = fake_hub.entities[ACTION_UID]
+
+    # It woke up and left while the hub was away: the reconnect's snapshot
+    # no longer lists it.
+    fake_hub.devices.pop(REMOTE_DEV)
+    fake_hub.entities.pop(ACTION_UID)
+    fake_hub.states.pop(ACTION_UID)
+    connections = fake_hub.connections
+    await fake_hub.drop()
+    await wait_for(hass, lambda: fake_hub.connections > connections)
+    await wait_for(hass, lambda: device(hass, config_entry, REMOTE_DEV) is None)
+    assert issue(hass, "removal_pending", config_entry, REMOTE_DEV) is None
+    assert er.async_get(hass).async_get_entity_id("event", DOMAIN, ACTION_UID) is None
+    assert device(hass, config_entry, LIGHT_DEV) is not None
+
+    # Paired again: the device and its entities come back.
+    rec = {k: v for k, v in rec.items() if not k.startswith("removal")}
+    fake_hub.devices[REMOTE_DEV] = rec
+    fake_hub.entities[ACTION_UID] = action
+    await fake_hub.push("devices", {"topic": "device_added", "device": rec})
+    await fake_hub.push("entities", {"topic": "entity_added", "entity": action})
+    await wait_for(
+        hass,
+        lambda: er.async_get(hass).async_get_entity_id("event", DOMAIN, ACTION_UID) is not None,
+    )
+    assert device(hass, config_entry, REMOTE_DEV) is not None
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 
