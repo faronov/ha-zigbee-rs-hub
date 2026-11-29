@@ -600,6 +600,60 @@
     "device_left": {
       "title": "{name} left the network",
       "description": "{name} left the Zigbee network of {hub} and has not come back. Pair it again (permit join, then reset the device), or delete the device if it is gone for good.\n\nThis issue goes when the device rejoins or is removed."
+    },
+    "removal_pending": {
+      "title": "Removal of {name} is pending",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Removal of {name} is pending",
+            "description": "{name} was asked to leave the Zigbee network of {hub}. It is asleep: the hub sends it the leave request when it next wakes up (press a button on it, or wait for its next report) and removes it once it confirms, at the latest until {deadline}. Until then it stays in Home Assistant.\n\nThis issue goes when the device is removed or the removal ends.",
+            "menu_options": {
+              "force": "Remove it now (force)",
+              "keep": "Keep the device (cancel the removal)"
+            }
+          },
+          "force": {
+            "title": "Force remove {name}?",
+            "description": "The hub forgets {name} at once and Home Assistant deletes it. The hub still sends it the leave request but does not wait for its answer: a device that does not get it keeps the network key and may come back (then reset it, or remove it again)."
+          },
+          "keep": {
+            "title": "Cancel the removal of {name}?",
+            "description": "The hub stops waiting for {name} and drops the leave request it has not sent yet; the device stays on the network and in Home Assistant."
+          }
+        },
+        "error": {
+          "failed": "That did not work: {error}",
+          "not_connected": "The hub is not connected."
+        }
+      }
+    },
+    "removal_failed": {
+      "title": "{name} could not be removed",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "{name} could not be removed",
+            "description": "{hub} asked {name} to leave the Zigbee network, but it did not leave: {message}. The device stays on the hub and in Home Assistant.\n\nA device that is off or out of range cannot answer: switch it on and delete it again, or force its removal if it is gone for good.",
+            "menu_options": {
+              "force": "Force remove",
+              "keep": "Keep the device"
+            }
+          },
+          "force": {
+            "title": "Force remove {name}?",
+            "description": "The hub forgets {name} at once and Home Assistant deletes it. The hub still sends it the leave request but does not wait for its answer: a device that does not get it keeps the network key and may come back (then reset it, or remove it again)."
+          },
+          "keep": {
+            "title": "Keep {name}?",
+            "description": "The failed removal is forgotten: {name} stays on the network and in Home Assistant. Delete it again to retry."
+          }
+        },
+        "error": {
+          "failed": "That did not work: {error}",
+          "not_connected": "The hub is not connected."
+        }
+      }
     }
   },
   "exceptions": {
@@ -614,6 +668,15 @@
     },
     "one_hub": {
       "message": "More than one zigbee-rs hub is loaded: pick one."
+    },
+    "removal_pending": {
+      "message": "Removal pending: {name} will be removed when it wakes up (until {deadline}). Wake it (press a button on it) to remove it sooner; Settings → System → Repairs can force or cancel the removal."
+    },
+    "removal_failed": {
+      "message": "{name} was not removed: {message}. It stays; Settings → System → Repairs offers to force its removal."
+    },
+    "removal_cancel_unsupported": {
+      "message": "Cancelling a removal needs hub firmware 0.4.4 or newer (API 1.6)."
     }
   },
   "services": {
@@ -656,6 +719,24 @@
         "device_id": {
           "name": "Device",
           "description": "The device."
+        }
+      }
+    },
+    "remove_device": {
+      "name": "Remove device",
+      "description": "Removes a device from the Zigbee network and the hub, as Delete device does: the device is asked to leave and removed once it confirms (a sleeping device when it wakes up). Returns the status: removed, removing (with the deadline) or cancelled.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The device."
+        },
+        "force": {
+          "name": "Force",
+          "description": "Forget it at once, without waiting for the device (one that is off or gone)."
+        },
+        "cancel": {
+          "name": "Cancel",
+          "description": "End a removal that waits for the device or failed; the device stays (hub firmware 0.4.4 or newer)."
         }
       }
     },

@@ -78,6 +78,9 @@
     "reconfigure_device": {
       "service": "mdi:cog-refresh"
     },
+    "remove_device": {
+      "service": "mdi:delete-forever"
+    },
     "scan_topology": {
       "service": "mdi:graph"
     },

@@ -44,6 +44,10 @@ _HAS_VIA_DEVICE_ID = (
 )
 
 
+class RemovalIncomplete(HomeAssistantError):
+    """A device's removal waits for it (asleep) or failed: it stays for now."""
+
+
 def find_device(
     reg: dr.DeviceRegistry, identifier: tuple[str, str], entry_id: str
 ) -> dr.DeviceEntry | None:
@@ -180,6 +184,11 @@ class ZigbeeRsHub:
         return isinstance(self.info.get("ota"), dict)
 
     @property
+    def supports_removal_wait(self) -> bool:
+        """API 1.6: `devices/remove` waits for the device (`removing`, `cancel`)."""
+        return api_at_least(self.info.get("api_version"), 1, 6)
+
+    @property
     def ota_store(self) -> bool:
         """The hub stores uploaded images (8 MB); else images are streamed."""
         return self.supports_ota and self.info["ota"].get("store") is not False
@@ -311,7 +320,10 @@ class ZigbeeRsHub:
         elif topic in ("device_added", "device_updated"):
             dev = event.get("device")
             if isinstance(dev, dict) and dev.get("id"):
-                self._ha_removed.discard(dev["id"])
+                if topic == "device_added":
+                    # Paired again after HA's Delete device. (A removal that
+                    # waits for the device updates its record meanwhile.)
+                    self._ha_removed.discard(dev["id"])
                 self.devices[dev["id"]] = dev
                 self._sync_device(dev)
                 # State messages carry the device's availability too; the hub
@@ -530,6 +542,12 @@ class ZigbeeRsHub:
         reg = dr.async_get(self.hass)
         if entry := find_device(reg, (DOMAIN, device_id), self.entry.entry_id):
             reg.async_remove_device(entry.id)
+
+    @callback
+    def device_gone(self, device_id: str) -> None:
+        """The hub removed the device: it goes from HA too (once)."""
+        if device_id in self.devices:
+            self._remove_device(device_id)
 
     @callback
     def _remove_entity(self, uid: str) -> None:
@@ -798,15 +816,94 @@ class ZigbeeRsHub:
             self._set_permit_join(net.get("permit_join_s"))
         self._notify_hub()
 
+    async def _async_devices_remove(self, device_id: str, **params: Any) -> dict[str, Any]:
+        """`devices/remove`: `{"status": "removed" | "removing" | "cancelled"}`.
+
+        API 1.6 answers `removing` (with `deadline`) while the removal waits
+        for a sleeping device, and the error `remove_failed` (`HubApiError`)
+        when the device did not leave; older hubs answer `null` (removed).
+        The monitor shows what the answer says.
+        """
+        if self.client is None or not self.connected:
+            raise HomeAssistantError(f"zigbee-rs hub at {self.url} is not connected")
+        self.monitor.removal_requested(device_id)
+        try:
+            result = await self.client.request(
+                "devices/remove", timeout=COMMAND_TIMEOUT, device=device_id, **params
+            )
+        except HubApiError as err:
+            self.monitor.removal_answered(device_id, None, err)
+            raise
+        except HubError as err:
+            self.monitor.removal_answered(device_id, None, err)
+            raise HomeAssistantError(f"devices/remove failed: {err}") from err
+        answer = result if isinstance(result, dict) and result.get("status") else None
+        answer = answer or {"status": "removed"}
+        self.monitor.removal_answered(device_id, answer)
+        return answer
+
+    def _removal_error(self, device_id: str, err: HubApiError) -> HomeAssistantError:
+        if err.code == "remove_failed":
+            return RemovalIncomplete(
+                translation_domain=DOMAIN,
+                translation_key="removal_failed",
+                translation_placeholders={
+                    "name": self.monitor.removal_name(device_id),
+                    "message": err.message or err.code,
+                },
+            )
+        return HomeAssistantError(f"devices/remove failed: {err}")
+
     async def async_remove_device(self, device_id: str) -> None:
-        """Remove a device from the network and the hub (HA removes its entry)."""
+        """HA's "Delete device": remove it from the network and the hub.
+
+        Returns once it is removed (HA removes its entry). On API 1.6 hubs a
+        sleeping device's removal waits until it wakes up and a device that
+        does not leave stays: `RemovalIncomplete`, and a repair issue shows
+        it until the device is removed (then it goes from HA too).
+        """
         self._ha_removed.add(device_id)
         try:
-            await self.async_request("devices/remove", timeout=COMMAND_TIMEOUT, device=device_id)
+            answer = await self._async_devices_remove(device_id)
+        except HubApiError as err:
+            self._ha_removed.discard(device_id)
+            raise self._removal_error(device_id, err) from err
         except HomeAssistantError:
             self._ha_removed.discard(device_id)
             raise
+        if answer["status"] == "removing":
+            self._ha_removed.discard(device_id)
+            raise RemovalIncomplete(
+                translation_domain=DOMAIN,
+                translation_key="removal_pending",
+                translation_placeholders={
+                    "name": self.monitor.removal_name(device_id),
+                    "deadline": self.monitor.removal_deadline(answer.get("deadline")),
+                },
+            )
         self._remove_device(device_id)
+
+    async def async_remove_request(
+        self, device_id: str, *, force: bool = False, cancel: bool = False
+    ) -> dict[str, Any]:
+        """`devices/remove` for the service and the repair flows.
+
+        `force`: the hub forgets the device at once; `cancel` (API 1.6): a
+        removal that waits or failed ends, the device stays. A removed device
+        goes from HA too.
+        """
+        params: dict[str, Any] = {}
+        if force:
+            params["force"] = True
+        if cancel:
+            params["cancel"] = True
+        try:
+            answer = await self._async_devices_remove(device_id, **params)
+        except HubApiError as err:
+            raise self._removal_error(device_id, err) from err
+        if answer["status"] == "removed":
+            self.device_gone(device_id)
+        return answer
 
     async def async_device_diagnostics(self, device_id: str) -> Any:
         """`devices/diagnostics`, `None` when unavailable."""

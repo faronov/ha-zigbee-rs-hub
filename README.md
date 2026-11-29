@@ -178,9 +178,10 @@ has, and the integration maps them 1:1 onto HA platforms.
 - Services: `zigbee_rs_hub.permit_join` (duration, Green Power window, a
   router to join through), `zigbee_rs_hub.reinterview_device`,
   `zigbee_rs_hub.reconfigure_device`, `zigbee_rs_hub.update_catalog`;
-  for administrators `zigbee_rs_hub.backup_now`,
-  `zigbee_rs_hub.restore_backup`, `zigbee_rs_hub.list_backups`,
-  `zigbee_rs_hub.delete_backups` and `zigbee_rs_hub.ncp_update` (above).
+  for administrators `zigbee_rs_hub.remove_device` (below),
+  `zigbee_rs_hub.backup_now`, `zigbee_rs_hub.restore_backup`,
+  `zigbee_rs_hub.list_backups`, `zigbee_rs_hub.delete_backups` and
+  `zigbee_rs_hub.ncp_update` (above).
 - Migration from ZHA without pairing again
   ([`docs/migration.md`](https://github.com/faronov/zigbee-rs-hub/blob/main/docs/migration.md)):
   `zigbee_rs_hub.import_from_zha` reads ZHA's `zigbee.db` (zigpy schemas
@@ -311,7 +312,26 @@ has, and the integration maps them 1:1 onto HA platforms.
   and removed at run time, re-listed after every reconnect. The rules are
   edited in the hub's web UI or over the API, not in HA.
 - HA's **Delete device** removes the device from the network
-  (`devices/remove`); devices removed on the hub disappear from HA.
+  (`devices/remove`); devices removed on the hub disappear from HA. Hub
+  0.4.4 (API 1.6) removes a device as Zigbee2MQTT does: it asks the device
+  to leave and keeps it until it confirms. A device that confirms (a mains
+  device within 15 s, an awake one) is deleted at once. A sleeping device's
+  leave request waits until it wakes up: Delete device says "Removal
+  pending: … will be removed when it wakes up (until …)", the device stays
+  in HA with the repair issue **Removal of … is pending**, and goes from HA
+  when the hub removed it (`device_removal`, `device_removed`). A device
+  that does not leave (an offline mains device, a sleeping one that did not
+  wake up in time, a refusal: `remove_failed`) stays: Delete device shows
+  the hub's reason and the repair issue **… could not be removed** offers
+  **Force remove** (the hub forgets it at once and HA deletes it; the leave
+  request still goes out, nothing waits for it) or **Keep the device**
+  (the removal is cancelled). The issues also follow removals started in
+  the hub's web UI or over MQTT (a pending one only for a sleeping device),
+  from the device record's `removal` fields, also after a reconnect.
+  `zigbee_rs_hub.remove_device` (administrators; `device_id`, `force`,
+  `cancel`) does the same from automations and scripts and returns the
+  `status`: `removed`, `removing` (with `deadline`) or `cancelled`. Older
+  hubs remove the device at once, as before (`cancel` needs hub 0.4.4).
 - **Hub events and logbook**: the device life cycle as the bus event
   `zigbee_rs_hub_event` (`device_id`, `device`, `name`, `type`,
   `config_entry_id`, details) with a logbook entry on the device:
@@ -336,7 +356,9 @@ has, and the integration maps them 1:1 onto HA platforms.
   each, with the reason, e.g. `requires template.tuya_…`); an interview
   partial for more than 2 hours (fix: wake the device and re-interview it);
   a device unheard for more than 24 hours, or gone from the network (left)
-  for 10 minutes; a failed definitions catalog update (fix: run it again).
+  for 10 minutes; a failed definitions catalog update (fix: run it again);
+  a device removal that waits for a sleeping device or failed (hub 0.4.4;
+  fix: force the removal, or keep the device).
 - **Device pictures** (option, off by default; *Configure* → *Device
   pictures*): a **Picture** `image` entity (diagnostic) per Zigbee and
   Green Power device with Zigbee2MQTT's picture of its model, the one the
@@ -382,6 +404,7 @@ the hub firmware ([zigbee-rs-hub releases](https://github.com/faronov/zigbee-rs-
 
 | Integration | Released with hub firmware | Hub firmware for all its features |
 |---|---|---|
+| 0.9.0 | — (this repository) | 0.4.4 (device removal waits for the device, API 1.6; older hubs remove at once); CI also runs against the hub's main `72de9388` until hub 0.4.4 is released |
 | 0.8.0 | — (this repository) | 0.4.2 (as 0.7.0); device pictures: 0.1.8 |
 | 0.7.0 | — (this repository) | 0.4.2 (radio firmware update; the replaced network's backup from API 1.4 too); CI runs against `hub-v0.4.1` and `hub-v0.4.2` |
 | 0.6.1 | — (this repository; same code as 0.6.0) | 0.4.0 or newer; CI runs against `hub-v0.4.1` |
@@ -412,6 +435,7 @@ What needs which hub firmware:
 | Hub firmware `update` entity (SONOFF Dongle Max) | 0.3.0 |
 | Radio firmware `update` entity, `ncp_update` (SONOFF Dongle Max) | 0.4.2 |
 | Device pictures (option; `definition_model` in the device record) | 0.1.8 |
+| Removal that waits for the device (pending and failed removal repair issues with Force remove, `remove_device` `cancel`) | 0.4.4 (API 1.6); before, Delete device and `remove_device` (`force`) remove at once |
 
 Use the newest hub release with the newest integration; the end-to-end
 tests run against the hub releases in the `e2e` job's matrix of
@@ -498,6 +522,7 @@ From then on HACS tracks the installed version.
 | HA service call | `entities/command {uid, command, params}` with HA's service and parameter names (`turn_on {brightness, transition, color_temp_kelvin, xy_color, hs_color}`, `set_value {value}`, `select_option {option}`, `press`, `set_temperature`, `set_cover_position`, …); hub errors become `HomeAssistantError` |
 | `network/permit_join` | Permit join button (254 s, Green Power included) and the `permit_join` service |
 | `devices/remove`, `devices/reinterview`, `devices/reconfigure`, `devices/diagnostics` | Delete device, services, device diagnostics |
+| API 1.6: `devices/remove` answers `removed`, `removing` (`deadline`) or the error `remove_failed`; `force`, `cancel`; event `device_removal` (`removed`, `remove_failed` with `reason` and `message`, `cancelled`); device record `removal`, `removal_since`, `removal_deadline`, `removal_reason`, `removal_message` | Delete device keeps a device that has not left yet; repair issues `removal_pending` and `removal_failed` (fix: `force` or `cancel`); `remove_device` service |
 | group devices `grp:<id>` and their entities (14.9) | ordinary devices and entities; platform `scene` → HA `scene` (`activate`) |
 | `catalog/status`, `catalog/upload_chunk`, `catalog/commit`, events `definition_needed`, `catalog_*` | `update_catalog` service, automatic checks, **Catalog version** sensor; `missing` (no shards left, `refused`) and failed runs → repair issues |
 | `network/import/preview`, `network/import` | `import_from_zha` service (ZHA's `zigbee.db` read with `sqlite3` in HA), then ZHA's areas on the new devices; `copy_names_areas` service |
@@ -521,7 +546,8 @@ The tests use
 and a fake hub (`tests/fake_hub.py`, an aiohttp WebSocket server speaking
 the hub API) for the config flow, entity creation, pushed state,
 availability, commands on every platform, runtime entities and devices,
-reconnect with resync, the keepalive, services, device removal,
+reconnect with resync, the keepalive, services, device removal (also as
+API 1.6 hubs do it: pending, failed, forced, cancelled; `tests/test_removal.py`),
 diagnostics, the catalog client (with a local HTTP mirror; the fake hub
 refuses chunks over 4 KiB), device triggers, the hub events and the repair
 issues with their fix flows, and the device pictures (with a local image
@@ -530,8 +556,9 @@ cache, the option, an unreachable site). `tests/test_e2e_hubctl.py` runs against
 real API server, `hubctl --sim serve` (simulated NCP; with
 `--sim-devices` simulated plugs for the automations test; with
 `--sim-z2m-devices`, ZRHP only, a remote whose presses fire device triggers,
-a re-interview and a removal for the hub events, and the devices a test
-catalog has no definition for as repair issues), when `HUBCTL`
+a re-interview and a removal for the hub events, the remote's removal while
+it sleeps (API 1.6 hubs: pending until its next press), and the devices a
+test catalog has no definition for as repair issues), when `HUBCTL`
 names a hubctl binary built from a [zigbee-rs-hub](https://github.com/faronov/zigbee-rs-hub) checkout;
 its catalog test also needs `zdefc` (next to hubctl, or `ZDEFC`) to build and
 sign a test release from the hub's `definitions/examples` (`HUB_REPO`, by
@@ -565,7 +592,8 @@ HUBCTL=$PWD/zigbee-rs-hub/target/debug/hubctl HUBCTL_BACKEND=ezsp \
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs ruff and
 pytest, the end-to-end tests on both backends against each hub release of
-the `e2e` job's matrix (`hub-v0.4.1`, `hub-v0.4.2`; the workflow input
+the `e2e` job's matrix (`hub-v0.4.1`, `hub-v0.4.2` and the hub's main
+`72de9388` with API 1.6 until hub 0.4.4 is released; the workflow input
 `hub_ref` or the repository variable `HUB_REF` runs one ref instead),
 hassfest and the HACS validation.
 

@@ -32,6 +32,7 @@ from . import backup, firmware, network_services, zha_import
 from .api import HubError, InvalidAuth
 from .const import (
     ATTR_BASE_URL,
+    ATTR_CANCEL,
     ATTR_CONFIG_ENTRY_ID,
     ATTR_DURATION,
     ATTR_FORCE,
@@ -44,9 +45,10 @@ from .const import (
     SERVICE_PERMIT_JOIN,
     SERVICE_RECONFIGURE,
     SERVICE_REINTERVIEW,
+    SERVICE_REMOVE_DEVICE,
     SERVICE_UPDATE_CATALOG,
 )
-from .hub import ZigbeeRsHub
+from .hub import RemovalIncomplete, ZigbeeRsHub
 from .monitor import async_delete_entry_issues
 
 _LOGGER = logging.getLogger(__name__)
@@ -68,6 +70,24 @@ PERMIT_JOIN_SCHEMA = vol.Schema(
     }
 )
 DEVICE_SCHEMA = vol.Schema({vol.Required(ATTR_DEVICE_ID): cv.string})
+
+
+def _force_or_cancel(data: dict) -> dict:
+    if data[ATTR_FORCE] and data[ATTR_CANCEL]:
+        raise vol.Invalid("force and cancel exclude each other")
+    return data
+
+
+REMOVE_DEVICE_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            vol.Required(ATTR_DEVICE_ID): cv.string,
+            vol.Optional(ATTR_FORCE, default=False): cv.boolean,
+            vol.Optional(ATTR_CANCEL, default=False): cv.boolean,
+        }
+    ),
+    _force_or_cancel,
+)
 IMPORT_FROM_ZHA_SCHEMA = vol.Schema(
     {
         vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
@@ -145,6 +165,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def reconfigure(call: ServiceCall) -> None:
         await device_request(call, "devices/reconfigure")
 
+    async def remove_device(call: ServiceCall) -> ServiceResponse:
+        hub, ident = hub_of_device(call.data[ATTR_DEVICE_ID])
+        cancel = call.data[ATTR_CANCEL]
+        if cancel and not hub.supports_removal_wait:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="removal_cancel_unsupported"
+            )
+        answer = await hub.async_remove_request(ident, force=call.data[ATTR_FORCE], cancel=cancel)
+        deadline = hub.hub_time(answer.get("deadline"))
+        return {
+            "device": ident,
+            "status": answer["status"],
+            "deadline": deadline.isoformat() if deadline else None,
+        }
+
     async def update_catalog(call: ServiceCall) -> None:
         hubs = loaded_hubs()
         if entry_id := call.data.get(ATTR_CONFIG_ENTRY_ID):
@@ -196,6 +231,15 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         SERVICE_COPY_NAMES_AREAS,
         copy_names_areas,
         COPY_NAMES_AREAS_SCHEMA,
+        SupportsResponse.OPTIONAL,
+    )
+    # The device leaves the network (and is forgotten at once with force).
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_REMOVE_DEVICE,
+        remove_device,
+        REMOVE_DEVICE_SCHEMA,
         SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(DOMAIN, SERVICE_PERMIT_JOIN, permit_join, PERMIT_JOIN_SCHEMA)
@@ -290,7 +334,14 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
 async def async_remove_config_entry_device(
     hass: HomeAssistant, entry: ZigbeeRsHubConfigEntry, device_entry: dr.DeviceEntry
 ) -> bool:
-    """HA's "Delete device": remove it from the Zigbee network and the hub."""
+    """HA's "Delete device": remove it from the Zigbee network and the hub.
+
+    API 1.6 hubs keep a device until it confirms its leave: a sleeping
+    device's removal waits until it wakes up, a device that does not leave
+    stays. Both raise `RemovalIncomplete` (its message is shown) and keep
+    the device in HA; a repair issue follows the removal (force it, or keep
+    the device) and the device goes from HA once the hub removed it.
+    """
     hub = entry.runtime_data
     if hub.hub_identifier in device_entry.identifiers:
         return False
@@ -302,6 +353,8 @@ async def async_remove_config_entry_device(
             return True
         try:
             await hub.async_remove_device(ident)
+        except RemovalIncomplete:
+            raise
         except HomeAssistantError as err:
             _LOGGER.error("Could not remove %s: %s", ident, err)
             return False

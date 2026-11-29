@@ -33,6 +33,21 @@ reconfigure_device:
       selector:
         device:
           integration: zigbee_rs_hub
+remove_device:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: zigbee_rs_hub
+    force:
+      default: false
+      selector:
+        boolean:
+    cancel:
+      default: false
+      selector:
+        boolean:
 scan_topology:
   fields:
     config_entry_id:

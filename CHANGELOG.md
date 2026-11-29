@@ -8,6 +8,42 @@ with the hub firmware, from `integrations/home-assistant` of
 history is kept in this repository). The README's compatibility table lists
 the hub firmware each version needs.
 
+## 0.9.0 (2026-11-29)
+
+- **Device removal as in Zigbee2MQTT** (hub 0.4.4, API 1.6): the hub asks
+  the device to leave and keeps it until it confirms. HA's **Delete
+  device** follows it, where until now hub 0.4.4 made it fail for a device
+  that does not answer:
+  - a device that confirms (a mains device within 15 s) is deleted at once,
+    as before;
+  - a sleeping device, whose leave request waits until it wakes up
+    (`removing`), stays in HA for now: Delete device says "Removal pending:
+    … will be removed when it wakes up (until …)" and the repair issue
+    **Removal of … is pending** shows it (fix: remove it now with force, or
+    keep it). When the hub removed it (`device_removal`, `device_removed`)
+    it goes from HA and the issue goes;
+  - a device that does not leave (`remove_failed`: an offline mains device,
+    a sleeping one that did not wake up in time, a refusal) stays: Delete
+    device shows the hub's reason, and the repair issue **… could not be
+    removed** offers **Force remove** (the hub forgets it at once, HA
+    deletes it) or **Keep the device** (the removal is cancelled).
+
+  The issues also follow removals started in the hub's web UI or over MQTT
+  (a pending one only for a sleeping device), from the device record's
+  `removal` fields, also after a reconnect. Hubs before API 1.6 (0.4.3 and
+  older) remove the device at once, as before.
+- `zigbee_rs_hub.remove_device` (administrators): `devices/remove` from
+  automations and scripts, with `force` (forget it at once) or `cancel`
+  (end a removal that waits or failed; hub 0.4.4); returns the `status`:
+  `removed`, `removing` (with `deadline`) or `cancelled`.
+- English and Russian texts for the removal's messages, issues and fix
+  flows, and the service.
+- CI: the end-to-end tests also run against the hub's main with API 1.6
+  (`72de9388`, zigbee-rs-hub #121, until hub 0.4.4 is released): Delete
+  device of a mains device on both backends, of the sleeping remote
+  (pending until its next press, then removed), `remove_device` with
+  `force`.
+
 ## 0.8.0 (2026-11-29)
 
 - **Device pictures** (new option, off by default: *Configure* → *Device
