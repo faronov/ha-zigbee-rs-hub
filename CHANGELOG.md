@@ -46,6 +46,10 @@ the hub firmware each version needs.
   (pending until its next press, then removed), `remove_device` with
   `force`.
 
+- The error of a first Dongle Max hub update that would replace SONOFF's
+  firmware now names where the option is: Settings › Devices & services ›
+  zigbee-rs hub › Configure › Hub firmware.
+
 ## 0.8.0 (2026-11-29)
 
 - **Device pictures** (new option, off by default: *Configure* → *Device

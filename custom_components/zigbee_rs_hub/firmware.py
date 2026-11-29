@@ -115,7 +115,8 @@ REPLACE_STOCK_MESSAGE = (
     "This first update of the hub writes over SONOFF's firmware in the other app slot: "
     "afterwards the way back to SONOFF's firmware is USB only (SONOFF Dongle Flasher or "
     "a flash backup). To allow it, turn on 'Allow the first hub update to replace "
-    "SONOFF's firmware' in the integration's options, then install again."
+    "SONOFF's firmware' (Settings > Devices & services > zigbee-rs hub > Configure > "
+    "Hub firmware), then install again."
 )
 
 _VERSION = re.compile(r"\d+(?:\.\d+)+")
