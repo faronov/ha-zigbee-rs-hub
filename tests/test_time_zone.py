@@ -91,7 +91,7 @@ async def test_entries_without_the_option_leave_the_hub_alone(
     # Turned on in the options: synced at once.
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
     assert result["type"] is FlowResultType.MENU
-    assert result["menu_options"] == ["time_zone", "backups"]
+    assert result["menu_options"] == ["time_zone", "backups", "device_pictures"]
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "time_zone"}
     )

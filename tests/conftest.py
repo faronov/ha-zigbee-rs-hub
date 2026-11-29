@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.zigbee_rs_hub import backup
+from custom_components.zigbee_rs_hub import backup, pictures
 from custom_components.zigbee_rs_hub.const import CONF_PATH, DOMAIN
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_TOKEN
 from homeassistant.core import HomeAssistant
@@ -32,6 +32,14 @@ def backups_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Every test's backups in its own directory, not the shared testing config's `.storage`."""
     root = tmp_path / "zigbee_rs_hub_backups"
     monkeypatch.setattr(backup, "backups_root", lambda hass: str(root))
+    return root
+
+
+@pytest.fixture(autouse=True)
+def pictures_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Every test's downloaded device pictures in its own directory."""
+    root = tmp_path / "pictures"
+    monkeypatch.setattr(pictures, "pictures_dir", lambda hass: str(root))
     return root
 
 

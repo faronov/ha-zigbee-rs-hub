@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- zigbee-rs hub: a mesh in a rounded hexagon, its links forming a Z
+       through the hub (centre) in Rust orange. Source of brand/icon*.png
+       and of the mark in logo.svg and dark_logo.svg (assets/brand/build.py). -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#34507A"/>
+      <stop offset="1" stop-color="#1E2D47"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#bg)" d="M114 3.75A28 28 0 0 1 142 3.75L228.6 53.75A28 28 0 0 1 242.6 78V178A28 28 0 0 1 228.6 202.25L142 252.25A28 28 0 0 1 114 252.25L27.4 202.25A28 28 0 0 1 13.4 178V78A28 28 0 0 1 27.4 53.75Z"/>
+  <path fill="none" stroke="#8FA3C0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" d="M58.72 88L128 48L197.28 88M58.72 168L128 208L197.28 168M128 48V208"/>
+  <path fill="none" stroke="#F26B2A" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" d="M58.72 88H197.28L58.72 168H197.28"/>
+  <g fill="#FFFFFF">
+    <circle cx="128" cy="48" r="13"/>
+    <circle cx="197.28" cy="88" r="13"/>
+    <circle cx="197.28" cy="168" r="13"/>
+    <circle cx="128" cy="208" r="13"/>
+    <circle cx="58.72" cy="168" r="13"/>
+    <circle cx="58.72" cy="88" r="13"/>
+    <circle cx="128" cy="128" r="27"/>
+  </g>
+  <circle cx="128" cy="128" r="17" fill="#F26B2A"/>
+</svg>

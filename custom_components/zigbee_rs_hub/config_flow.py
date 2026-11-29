@@ -35,6 +35,7 @@ from .const import (
     CONF_BACKUP_INTERVAL,
     CONF_BACKUP_KEEP,
     CONF_BACKUP_ON_CHANGE,
+    CONF_DEVICE_PICTURES,
     CONF_PATH,
     CONF_REPLACE_STOCK,
     CONF_SYNC_TIME_ZONE,
@@ -172,7 +173,7 @@ MQTT_CLEAR_PASSWORD = "clear_password"
 
 
 class ZigbeeRsHubOptionsFlow(OptionsFlow):
-    """Time zone, backups, the hub's MQTT bridge and its firmware updates.
+    """Time zone, backups, device pictures, the hub's MQTT bridge and its firmware updates.
 
     Options flows are for administrators and their input is not fired on
     the event bus: the broker's address and credentials go to the hub
@@ -199,11 +200,11 @@ class ZigbeeRsHubOptionsFlow(OptionsFlow):
         )
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """The menu: time zone and backups; the MQTT bridge and the hub firmware where the hub has them."""
+        """The menu: time zone, backups and device pictures; the MQTT bridge and the hub firmware where the hub has them."""
         menu = ["time_zone"]
         if self._mqtt_hub() is not None:
             menu.append("mqtt")
-        menu.append("backups")
+        menu.extend(["backups", "device_pictures"])
         if self._firmware_hub() is not None:
             menu.append("hub_firmware")
         return self.async_show_menu(step_id="init", menu_options=menu)
@@ -246,6 +247,18 @@ class ZigbeeRsHubOptionsFlow(OptionsFlow):
                     ): bool,
                 }
             ),
+        )
+
+    async def async_step_device_pictures(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Whether devices get Zigbee2MQTT's picture of their model (from zigbee2mqtt.io)."""
+        if user_input is not None:
+            return self._save(user_input)
+        current = self.config_entry.options.get(CONF_DEVICE_PICTURES, False)
+        return self.async_show_form(
+            step_id="device_pictures",
+            data_schema=vol.Schema({vol.Required(CONF_DEVICE_PICTURES, default=current): bool}),
         )
 
     async def async_step_hub_firmware(

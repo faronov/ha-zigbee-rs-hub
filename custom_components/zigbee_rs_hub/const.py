@@ -15,6 +15,9 @@ CONF_PATH: Final = "path"
 # Option: give the hub Home Assistant's time zone (`hub/time/set`); on for
 # entries made since, off for older ones.
 CONF_SYNC_TIME_ZONE: Final = "sync_time_zone"
+# Option: an image entity per device with Zigbee2MQTT's picture of its model
+# (pictures.py); off by default: zigbee2mqtt.io is the one outside resource.
+CONF_DEVICE_PICTURES: Final = "device_pictures"
 
 # Subscription topics (device-support spec 14.1).
 TOPICS: Final = ["devices", "entities", "events"]
@@ -31,7 +34,8 @@ PERMIT_JOIN_DEFAULT: Final = 254
 
 # Hub platform names (spec 4.3, and `scene` of group scenes, 14.9) → HA
 # platforms; `update` comes from the hub's OTA server (`ota/*`, one entity
-# per device with an OTA client, 14.11).
+# per device with an OTA client, 14.11), `image` from the option
+# `device_pictures`.
 PLATFORMS: Final = [
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
@@ -39,6 +43,7 @@ PLATFORMS: Final = [
     Platform.COVER,
     Platform.EVENT,
     Platform.FAN,
+    Platform.IMAGE,
     Platform.LIGHT,
     Platform.LOCK,
     Platform.NUMBER,
