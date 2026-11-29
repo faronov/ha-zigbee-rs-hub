@@ -8,6 +8,30 @@ with the hub firmware, from `integrations/home-assistant` of
 history is kept in this repository). The README's compatibility table lists
 the hub firmware each version needs.
 
+## 0.8.0 (2026-11-29)
+
+- **Device pictures** (new option, off by default: *Configure* → *Device
+  pictures*): a **Picture** `image` entity (diagnostic) per Zigbee and
+  Green Power device with Zigbee2MQTT's picture of its model, as the hub's
+  web UI shows it: `https://www.zigbee2mqtt.io/images/devices/<model>.png`
+  for a device with a resolved definition, the white label's `model`
+  first, then `definition_model` (the web UI's rule: `/`, `:`, `'` and
+  space become `-`, then URI-encoded). Home Assistant downloads them (the
+  hub never does), at most 4 at a time, and keeps them in
+  `.cache/zigbee_rs_hub/pictures` (not in backups): 30 days, a missing one
+  7. No picture (no definition, or none for the model): the entity is
+  unavailable. Without internet access the entities are unavailable with
+  one info line in the log (and one when the site answers again), retried
+  after 1 minute doubling to an hour. Turning the option off removes the
+  entities; nothing is asked of zigbee2mqtt.io while it is off. Needs
+  `definition_model` in the device record (hub 0.1.8).
+- **Brand images**: the integration's own icon and logo (light and dark)
+  in `custom_components/zigbee_rs_hub/brand/`, shown by Home Assistant
+  2026.3 and newer instead of "logo not available" (device pages, "Connected
+  via", the integrations list). Sources: `assets/brand/` (SVG, rendered by
+  `assets/brand/build.py`). The HACS validation's brands check is no longer
+  skipped: it finds `brand/icon.png`.
+
 ## 0.7.0 (2026-11-29)
 
 - **Device triggers** for buttons and remotes: each event type of a

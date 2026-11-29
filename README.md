@@ -337,13 +337,36 @@ has, and the integration maps them 1:1 onto HA platforms.
   partial for more than 2 hours (fix: wake the device and re-interview it);
   a device unheard for more than 24 hours, or gone from the network (left)
   for 10 minutes; a failed definitions catalog update (fix: run it again).
+- **Device pictures** (option, off by default; *Configure* → *Device
+  pictures*): a **Picture** `image` entity (diagnostic) per Zigbee and
+  Green Power device with Zigbee2MQTT's picture of its model, the one the
+  hub's web UI shows: `https://www.zigbee2mqtt.io/images/devices/<model>.png`
+  for a device with a resolved definition (`definition_model` of the device
+  record, hub 0.1.8), the white label's `model` first, then
+  `definition_model`; `/`, `:`, `'` and space replaced by `-`, then
+  URI-encoded. Home Assistant downloads the pictures (never the hub; at
+  most 4 at a time) and keeps them in its cache directory
+  (`.cache/zigbee_rs_hub/pictures`, not in backups) for 30 days, a missing
+  one for 7, then asks again. A device without a definition, or whose
+  model has no picture, has an unavailable Picture; a definition resolved
+  later brings it. Without internet access the pictures are unavailable,
+  one log line (info) says so and one says when the site answers again;
+  downloads are retried after 1 minute, doubling to an hour. Turning the
+  option off removes the entities and stops all requests to
+  zigbee2mqtt.io.
+- Brand images: the integration's icon and logo (light and dark) in
+  `custom_components/zigbee_rs_hub/brand/`, which Home Assistant 2026.3 and
+  newer show (on older versions the brands site's placeholder stays). Their
+  SVG sources and the script that renders them are in
+  [`assets/brand/`](assets/brand/).
 - Diagnostics (entry and device; the device download includes the hub's
   `devices/diagnostics`), with the token and any keys redacted.
 - English and Russian translations.
 
 ## Requirements
 
-- Home Assistant 2025.1 or newer (tested with 2026.10).
+- Home Assistant 2025.1 or newer (tested with 2026.10); the integration's
+  icon and logo show from 2026.3.
 - Hub firmware with the WebSocket API in hub mode (`tbr-hub`, `zrh-donglem`),
   Wi-Fi configured (console `wifi set <ssid> <password>`). The API token is
   shown by the hub console command `token` (CDC 1).
@@ -359,6 +382,7 @@ the hub firmware ([zigbee-rs-hub releases](https://github.com/faronov/zigbee-rs-
 
 | Integration | Released with hub firmware | Hub firmware for all its features |
 |---|---|---|
+| 0.8.0 | — (this repository) | 0.4.2 (as 0.7.0); device pictures: 0.1.8 |
 | 0.7.0 | — (this repository) | 0.4.2 (radio firmware update; the replaced network's backup from API 1.4 too); CI runs against `hub-v0.4.1` and `hub-v0.4.2` |
 | 0.6.1 | — (this repository; same code as 0.6.0) | 0.4.0 or newer; CI runs against `hub-v0.4.1` |
 | 0.6.0 | 0.4.0, 0.4.1 | 0.4.0 |
@@ -387,6 +411,7 @@ What needs which hub firmware:
 | Backups in HA (`backup_now`, `restore_backup`, `list_backups`, `delete_backups`, Last backup sensor) | 0.1.3 (the replaced network's backup: 0.4.1 answers it, 0.4.2 summarises it) |
 | Hub firmware `update` entity (SONOFF Dongle Max) | 0.3.0 |
 | Radio firmware `update` entity, `ncp_update` (SONOFF Dongle Max) | 0.4.2 |
+| Device pictures (option; `definition_model` in the device record) | 0.1.8 |
 
 Use the newest hub release with the newest integration; the end-to-end
 tests run against the hub releases in the `e2e` job's matrix of
@@ -486,6 +511,7 @@ From then on HACS tracks the installed version.
 | `network/restore {backup, more}`, then `{devices, more}` batches; the answer's or error frame's `backup` (hub 0.4.1) or `previous_backup` → `network/backup/replaced {ext_pan_id}` / `network/backup/last` (API 1.4) | `restore_backup` service; the replaced network's backup kept |
 | `hub/system`, `firmware/status`, `firmware/begin`/`chunk`/`end`/`abort`, `hub/reboot` | **Hub firmware** `update` entity |
 | `ncp/update/status`, `ncp/update/begin`/`chunk`/`end`/`abort`/`start` | **Radio firmware** `update` entity, `ncp_update` service |
+| device record `model`, `definition_model` (the hub's web UI rule for Zigbee2MQTT's picture URLs, built in HA too: the API has no picture field) | **Picture** `image` entity per device (option `device_pictures`) |
 
 ## Development and tests
 
@@ -498,7 +524,9 @@ availability, commands on every platform, runtime entities and devices,
 reconnect with resync, the keepalive, services, device removal,
 diagnostics, the catalog client (with a local HTTP mirror; the fake hub
 refuses chunks over 4 KiB), device triggers, the hub events and the repair
-issues with their fix flows. `tests/test_e2e_hubctl.py` runs against the
+issues with their fix flows, and the device pictures (with a local image
+folder: the URL rule, the fallback to the definition's picture, the disk
+cache, the option, an unreachable site). `tests/test_e2e_hubctl.py` runs against the
 real API server, `hubctl --sim serve` (simulated NCP; with
 `--sim-devices` simulated plugs for the automations test; with
 `--sim-z2m-devices`, ZRHP only, a remote whose presses fire device triggers,

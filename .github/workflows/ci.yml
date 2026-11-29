@@ -94,7 +94,5 @@ jobs:
     steps:
       - uses: hacs/action@main
         with:
+          # The brands check finds custom_components/zigbee_rs_hub/brand/icon.png.
           category: integration
-          # Brand assets live in home-assistant/brands, which this custom
-          # repository is not part of.
-          ignore: brands
