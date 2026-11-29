@@ -31,8 +31,11 @@ Repair issues: the hub's last reset was a crash; the devices without a
 definition (generic only: one issue listing them; a device whose catalog
 matches need features this firmware lacks: one each); an interview partial
 for hours (fix: re-interview); a device offline for a day or gone (left);
-the last catalog update failed (fix: retry). They go when the condition
-does.
+the last catalog update failed (fix: retry); a device removal that waits
+for a sleeping device or failed (API 1.6, from the device record's
+`removal` fields, the `device_removal` event and the answers to Home
+Assistant's own `devices/remove`; fix: force the removal, or keep the
+device). They go when the condition does.
 """
 
 from __future__ import annotations
@@ -55,7 +58,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from homeassistant.util import dt as dt_util
 
 from . import const
-from .api import HubError
+from .api import HubApiError, HubError
 from .const import DOMAIN, EVENT_ACTION, EVENT_HUB
 
 if TYPE_CHECKING:
@@ -81,6 +84,10 @@ _SAME_BOOT = 120.0
 # After an interview that left a device generic only: read the catalog's
 # `missing` again (the hub announces only devices with shards to fetch).
 _CATALOG_RECHECK = 5.0
+# A removal Home Assistant did not ask for (the hub's web UI, MQTT) is shown
+# while it waits only when it may wait longer than this (s): a sleeping
+# device's, not a mains device's (the hub gives it 15 s).
+_REMOVAL_LONG_WAIT = 60.0
 
 ISSUE_HUB_CRASH = "hub_crash"
 ISSUE_CATALOG_FAILED = "catalog_failed"
@@ -89,11 +96,15 @@ ISSUE_DEFINITION_REFUSED = "definition_refused"
 ISSUE_INTERVIEW_PARTIAL = "interview_partial"
 ISSUE_DEVICE_OFFLINE = "device_offline"
 ISSUE_DEVICE_LEFT = "device_left"
+ISSUE_REMOVAL_PENDING = "removal_pending"
+ISSUE_REMOVAL_FAILED = "removal_failed"
 _DEVICE_ISSUES = (
     ISSUE_DEFINITION_REFUSED,
     ISSUE_INTERVIEW_PARTIAL,
     ISSUE_DEVICE_OFFLINE,
     ISSUE_DEVICE_LEFT,
+    ISSUE_REMOVAL_PENDING,
+    ISSUE_REMOVAL_FAILED,
 )
 
 
@@ -152,6 +163,14 @@ def _model(record: dict[str, Any]) -> str:
     return " ".join(
         str(x) for x in (record.get("manufacturer"), record.get("model_id")) if x
     ) or str(record.get("id"))
+
+
+def _long_removal(record: dict[str, Any]) -> bool:
+    """A removal that may wait long for its device (a sleeping one)."""
+    since, deadline = record.get("removal_since"), record.get("removal_deadline")
+    if not isinstance(since, (int, float)) or not isinstance(deadline, (int, float)):
+        return True
+    return deadline - since > _REMOVAL_LONG_WAIT
 
 
 def _radio_device(record: dict[str, Any]) -> bool:
@@ -218,6 +237,11 @@ class HubMonitor:
         self._missing_baseline = False
         self._issues: set[str] = set()
         self._catalog_recheck: CALLBACK_TYPE | None = None
+        # Devices whose `devices/remove` from Home Assistant waits for its
+        # answer (the answer decides what is shown), and those whose
+        # removal Home Assistant asked for that wait for the device.
+        self._removing: set[str] = set()
+        self._asked: set[str] = set()
         # The last hub/system answer.
         self.system: dict[str, Any] | None = None
 
@@ -277,6 +301,8 @@ class HubMonitor:
                 self._device(rec, topic == "device_added")
         elif topic == "device_removed":
             self._removed(str(event.get("id")))
+        elif topic == "device_removal":
+            self._removal_outcome(event)
         elif topic == "interview_progress":
             self._interview_progress(event)
         elif topic == "resolution_changed":
@@ -286,7 +312,13 @@ class HubMonitor:
 
     @callback
     def _snapshot(self) -> None:
-        # A (re)connection: the new baseline, without events.
+        # A (re)connection: the new baseline, without events. A device whose
+        # removal waited or failed and that the hub no longer lists was
+        # removed meanwhile: it goes from HA too. The records say which
+        # removals still wait (the hub keeps them this run only).
+        for dev_id in self._removal_devices() - set(self.hub.devices):
+            self.hub.removed_while_away(dev_id)
+        self._asked.clear()
         known = set(self._devices) | set(self._stable_definition)
         self._devices = {
             dev_id: _Facts.of(rec) for dev_id, rec in self.hub.devices.items() if _radio_device(rec)
@@ -367,6 +399,7 @@ class HubMonitor:
         self._stable_definition.pop(dev_id, None)
         self._missing_fired.discard(dev_id)
         self._ha_ids.pop(dev_id, None)
+        self._asked.discard(dev_id)
         presence = self._presence_sent.pop(dev_id, None)
         if presence is not None and presence.timer is not None:
             presence.timer()
@@ -515,6 +548,7 @@ class HubMonitor:
         placeholders: dict[str, str],
         *,
         fixable: bool = False,
+        severity: ir.IssueSeverity = ir.IssueSeverity.WARNING,
     ) -> None:
         ident = issue_id(kind, self._entry_id, device)
         self._issues.add(ident)
@@ -527,7 +561,7 @@ class HubMonitor:
             ident,
             data=data,
             is_fixable=fixable,
-            severity=ir.IssueSeverity.WARNING,
+            severity=severity,
             translation_key=kind,
             translation_placeholders={"hub": self.hub.entry.title, **placeholders},
         )
@@ -600,6 +634,7 @@ class HubMonitor:
                 "last_seen": _local(last_seen),
             },
         )
+        self._check_removal(dev_id, rec)
 
     @callback
     def _timed(
@@ -635,6 +670,128 @@ class HubMonitor:
         """A re-interview was asked for: the partial interview's time starts over."""
         self._since.pop((ISSUE_INTERVIEW_PARTIAL, dev_id), None)
         self._delete(issue_id(ISSUE_INTERVIEW_PARTIAL, self._entry_id, dev_id))
+
+    # Device removal (API 1.6: the device is asked to leave and stays until
+    # it confirms; a sleeping device's request waits until it wakes up).
+
+    @callback
+    def removal_requested(self, dev_id: str) -> None:
+        """Home Assistant sends `devices/remove`: its answer decides what is shown."""
+        self._removing.add(dev_id)
+
+    @callback
+    def removal_answered(
+        self, dev_id: str, answer: dict[str, Any] | None, error: HubError | None = None
+    ) -> None:
+        """The answer to Home Assistant's `devices/remove`, or its error."""
+        self._removing.discard(dev_id)
+        status = answer.get("status") if answer is not None else None
+        if status == "removing":
+            assert answer is not None
+            if dev_id in self.hub.devices:
+                self._asked.add(dev_id)
+                self._removal_pending(dev_id, answer.get("deadline"))
+        elif isinstance(error, HubApiError) and error.code == "remove_failed":
+            self._removal_failed(dev_id, error.message)
+        elif answer is not None:
+            # Removed (the hub forgets it) or cancelled (it stays).
+            self._clear_removal(dev_id)
+        else:
+            # No answer: the record tells.
+            self._check_device(dev_id)
+
+    @callback
+    def _removal_devices(self) -> set[str]:
+        """Devices whose removal Home Assistant waits for or shows (an issue)."""
+        devices = set(self._asked)
+        prefixes = tuple(
+            issue_id(kind, self._entry_id) + "_"
+            for kind in (ISSUE_REMOVAL_PENDING, ISSUE_REMOVAL_FAILED)
+        )
+        for (domain, ident), issue in ir.async_get(self.hass).issues.items():
+            dev_id = (issue.data or {}).get("device")
+            if domain == DOMAIN and ident.startswith(prefixes) and isinstance(dev_id, str):
+                devices.add(dev_id)
+        return devices
+
+    @callback
+    def _removal_outcome(self, event: dict[str, Any]) -> None:
+        """`device_removal`: how a removal ended (removed, failed, cancelled)."""
+        dev_id = event.get("device")
+        if not isinstance(dev_id, str) or dev_id in self._removing:
+            return  # Home Assistant's own request: its answer follows
+        status = event.get("status")
+        if status == "remove_failed":
+            self._removal_failed(dev_id, str(event.get("message") or event.get("reason") or ""))
+        elif status == "removed":
+            self._clear_removal(dev_id)
+            # `device_removed` follows; the device goes from HA at once.
+            self.hub.device_gone(dev_id)
+        elif status == "cancelled":
+            self._clear_removal(dev_id)
+
+    @callback
+    def _check_removal(self, dev_id: str, rec: dict[str, Any]) -> None:
+        """The removal issues from the device record (`removal`, API 1.6)."""
+        if dev_id in self._removing:
+            return
+        state = rec.get("removal")
+        if state == "remove_failed":
+            message = rec.get("removal_message") or rec.get("removal_reason") or ""
+            self._removal_failed(dev_id, str(message))
+        elif state == "removing" and (dev_id in self._asked or _long_removal(rec)):
+            self._removal_pending(dev_id, rec.get("removal_deadline"))
+        elif state == "removing" or dev_id not in self._asked:
+            self._delete(issue_id(ISSUE_REMOVAL_PENDING, self._entry_id, dev_id))
+            self._delete(issue_id(ISSUE_REMOVAL_FAILED, self._entry_id, dev_id))
+        # Else Home Assistant's request answered `removing` before the
+        # record's update arrived.
+
+    @callback
+    def _removal_pending(self, dev_id: str, deadline: Any) -> None:
+        if dev_id not in self.hub.devices:
+            return
+        self._delete(issue_id(ISSUE_REMOVAL_FAILED, self._entry_id, dev_id))
+        self._create(
+            ISSUE_REMOVAL_PENDING,
+            dev_id,
+            {
+                "name": self.removal_name(dev_id),
+                "deadline": self.removal_deadline(deadline),
+            },
+            fixable=True,
+        )
+
+    @callback
+    def _removal_failed(self, dev_id: str, message: str) -> None:
+        if dev_id not in self.hub.devices:
+            return
+        self._delete(issue_id(ISSUE_REMOVAL_PENDING, self._entry_id, dev_id))
+        self._create(
+            ISSUE_REMOVAL_FAILED,
+            dev_id,
+            {"name": self.removal_name(dev_id), "message": message or "-"},
+            fixable=True,
+            severity=ir.IssueSeverity.ERROR,
+        )
+
+    @callback
+    def _clear_removal(self, dev_id: str) -> None:
+        self._asked.discard(dev_id)
+        self._delete(issue_id(ISSUE_REMOVAL_PENDING, self._entry_id, dev_id))
+        self._delete(issue_id(ISSUE_REMOVAL_FAILED, self._entry_id, dev_id))
+
+    @callback
+    def removal_name(self, dev_id: str) -> str:
+        """The device's name in HA, for the removal's issues and errors."""
+        facts = self._devices.get(dev_id)
+        rec = self.hub.devices.get(dev_id) or {}
+        fallback = facts.name if facts else str(rec.get("name") or rec.get("model") or dev_id)
+        return self._name(dev_id, fallback)
+
+    def removal_deadline(self, deadline: Any) -> str:
+        """A removal's deadline (hub time) as local time."""
+        return _local(self.hub.hub_time(deadline))
 
     @callback
     def _check_crash(self, system: dict[str, Any]) -> None:

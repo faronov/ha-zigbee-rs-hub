@@ -36,6 +36,8 @@ WEB = "zdefc-web.zwb"
 SHARD = 0x1A
 # Decoded bytes per `catalog/upload_chunk` the hub accepts.
 UPLOAD_CHUNK_MAX = 4 * 1024
+# The hub's clock now (`last_seen` of the fake's devices).
+NOW = 1795098123.4
 
 
 def sha(data: bytes) -> str:
@@ -411,6 +413,9 @@ class FakeHub:
         # `stored` of the next apply's result (a registry that is not writable).
         self.import_stored = True
         self.command_errors: dict[str, dict[str, str]] = {}
+        # API 1.6 `devices/remove` per device: `confirm` (default),
+        # `sleeping`, `race` or `fail` (see `_remove`).
+        self.removal: dict[str, str] = {}
         # Backups, restore, the hub's and the NCP's firmware updates.
         self.maint = FakeMaintenance(self)
         self.sockets: list[tuple[web.WebSocketResponse, dict[int, set[str]]]] = []
@@ -456,6 +461,93 @@ class FakeHub:
     def calls(self, req_type: str) -> list[dict[str, Any]]:
         """Received requests of one type."""
         return [r for r in self.requests if r.get("type") == req_type]
+
+    async def _remove(self, req: dict[str, Any], ok: Any, err: Any) -> None:
+        """`devices/remove`: before API 1.6 the device goes at once; since,
+        as the hub's: `removal` picks what each device does (`confirm`, the
+        default; `sleeping`: its request waits, `end_removal` ends it;
+        `race`: asleep, but it confirms right after the `removing` answer,
+        read together with it; `fail`: no answer within 15 s)."""
+        dev = req.get("device")
+        if dev not in self.devices:
+            await err("not_found", f"no device {dev}")
+            return
+        if self.api_version < "1.6":
+            await self._forget(dev, answer=ok(None))
+            return
+        if req.get("cancel"):
+            if "removal" not in self.devices[dev]:
+                await err("invalid_value", f"{dev} is not being removed")
+                return
+            await self.end_removal(dev, "cancelled")
+            await ok({"status": "cancelled"})
+            return
+        if req.get("force"):
+            if "removal" in self.devices[dev]:
+                await self._outcome(dev, "removed")
+            await self._forget(dev, answer=ok({"status": "removed"}))
+            return
+        mode = self.removal.get(dev, "confirm")
+        wait = 3600.0 if mode in ("sleeping", "race") else 15.0
+        await self._set_removal(
+            dev, removal="removing", removal_since=NOW, removal_deadline=NOW + wait
+        )
+        if mode in ("sleeping", "race"):
+            await ok({"status": "removing", "deadline": NOW + wait})
+            if mode == "race":
+                await self.end_removal(dev, "removed")
+        elif mode == "fail":
+            await self.end_removal(dev, "remove_failed", answer=lambda m: err("remove_failed", m))
+        else:
+            await self._outcome(dev, "removed")
+            await self._forget(dev, answer=ok({"status": "removed"}))
+
+    async def end_removal(
+        self,
+        dev: str,
+        status: str,
+        message: str = "no answer from the device",
+        answer: Any = None,
+    ) -> None:
+        """A removal ends as the hub ends it: `device_removal`, then the record."""
+        if status == "removed":
+            await self._outcome(dev, status)
+            await self._forget(dev)
+            return
+        if status == "remove_failed":
+            await self._outcome(dev, status, reason="no_response", message=message)
+            if answer is not None:
+                await answer(message)
+            await self._set_removal(
+                dev,
+                removal="remove_failed",
+                removal_since=NOW + 15,
+                removal_reason="no_response",
+                removal_message=message,
+            )
+            return
+        await self._outcome(dev, status)
+        await self._set_removal(dev)
+
+    async def _set_removal(self, dev: str, **fields: Any) -> None:
+        rec = {k: v for k, v in self.devices[dev].items() if not k.startswith("removal")}
+        self.devices[dev] = rec | fields
+        await self.push("devices", {"topic": "device_updated", "device": self.devices[dev]})
+
+    async def _outcome(self, dev: str, status: str, **extra: Any) -> None:
+        await self.push(
+            "devices", {"topic": "device_removal", "device": dev, "status": status, **extra}
+        )
+
+    async def _forget(self, dev: str, answer: Any = None) -> None:
+        """The device goes; `answer` (a coroutine) is sent before `device_removed`."""
+        self.devices.pop(dev)
+        for uid in [u for u, e in self.entities.items() if e["device"] == dev]:
+            self.entities.pop(uid)
+            self.states.pop(uid, None)
+        if answer is not None:
+            await answer
+        await self.push("devices", {"topic": "device_removed", "id": dev})
 
     async def push(self, topic_group: str, event: dict[str, Any]) -> None:
         """Send an event to every subscription of `topic_group`."""
@@ -678,16 +770,7 @@ class FakeHub:
         elif kind == "network/info" and self.api_version >= "1.1":
             await ok(copy.deepcopy(self.network))
         elif kind == "devices/remove":
-            dev = req.get("device")
-            if dev not in self.devices:
-                await err("not_found", f"no device {dev}")
-                return
-            self.devices.pop(dev)
-            for uid in [u for u, e in self.entities.items() if e["device"] == dev]:
-                self.entities.pop(uid)
-                self.states.pop(uid, None)
-            await ok(None)
-            await self.push("devices", {"topic": "device_removed", "id": dev})
+            await self._remove(req, ok, err)
         elif kind == "devices/diagnostics":
             await ok({"frames": [], "gp_data": {"key": "00112233445566778899aabbccddeeff"}})
         elif kind in ("devices/reinterview", "devices/reconfigure"):

@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import time
 
 import aiohttp
 import pytest
@@ -25,8 +26,9 @@ from pytest_homeassistant_custom_component.common import (
     async_mock_service,
 )
 
-from custom_components.zigbee_rs_hub.const import CONF_PATH, DOMAIN, EVENT_HUB
-from custom_components.zigbee_rs_hub.hub import find_device
+from custom_components.zigbee_rs_hub import async_remove_config_entry_device
+from custom_components.zigbee_rs_hub.const import CONF_PATH, DOMAIN, EVENT_ACTION, EVENT_HUB
+from custom_components.zigbee_rs_hub.hub import RemovalIncomplete, find_device
 from homeassistant.components.device_automation import (
     DeviceAutomationType,
     async_get_device_automations,
@@ -430,6 +432,109 @@ async def test_hubctl_device_triggers_and_events(hass: HomeAssistant) -> None:
             next(e for e in events if e.data["device"] == Z2M_LIGHT).data["device_id"] == light.id
         )
         assert find_device(reg, (DOMAIN, Z2M_LIGHT), entry.entry_id) is None
+
+        await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+    finally:
+        await hub.stop()
+
+
+async def _delete_device(hass: HomeAssistant, entry: MockConfigEntry, dev: str) -> bool:
+    """HA's "Delete device", as its websocket command does it."""
+    reg = dr.async_get(hass)
+    ha_dev = find_device(reg, (DOMAIN, dev), entry.entry_id)
+    assert ha_dev is not None, dev
+    removed = await async_remove_config_entry_device(hass, entry, ha_dev)
+    if removed and reg.async_get(ha_dev.id):
+        reg.async_remove_device(ha_dev.id)
+    return removed
+
+
+async def test_hubctl_delete_device(hass: HomeAssistant) -> None:
+    """Delete device of a mains device, which confirms its leave: removed at
+    once, on every hub (since API 1.6 once the device confirmed)."""
+    hub = Hubctl(_free_port(), "--sim-devices")
+    await hub.start()
+    try:
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            title="hubctl",
+            data={
+                CONF_HOST: "127.0.0.1",
+                CONF_PORT: hub.port,
+                CONF_TOKEN: "e2e",
+                CONF_PATH: "/api",
+            },
+        )
+        entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        plug = PLUG2.rsplit(":", 2)[0]
+        await _wait(
+            hass, lambda: entry.runtime_data.devices.get(plug, {}).get("interview") == "complete"
+        )
+        assert await _delete_device(hass, entry, plug)
+        assert find_device(dr.async_get(hass), (DOMAIN, plug), entry.entry_id) is None
+        listed = await entry.runtime_data.async_request("devices/list")
+        assert plug not in {d["id"] for d in listed}
+        await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+    finally:
+        await hub.stop()
+
+
+@z2m_devices
+async def test_hubctl_sleeping_device_removal(hass: HomeAssistant) -> None:
+    """Delete device of the remote, a sleeping end device: since API 1.6 the
+    hub sends the leave request when it wakes up (its next press, every 10 s)
+    and removes it once it confirms; HA keeps it meanwhile with a repair
+    issue, then removes it. Older hubs remove it at once."""
+    started = time.time()
+    hub = Hubctl(_free_port(), "--sim-z2m-devices")
+    await hub.start()
+    try:
+        entry = await _z2m_entry(hass, hub)
+        reg = dr.async_get(hass)
+        waits = entry.runtime_data.supports_removal_wait
+        pending = f"removal_pending_{entry.entry_id}_{Z2M_REMOTE.replace(':', '_')}"
+        if not waits:
+            assert await _delete_device(hass, entry, Z2M_REMOTE)
+        else:
+            # Asleep: the hub counts it awake for 30 s after its join and
+            # 5 s after each frame; the next press comes 10 s after one.
+            presses = async_capture_events(hass, EVENT_ACTION)
+
+            def pressed_late() -> bool:
+                return any(
+                    e.data["device"] == Z2M_REMOTE and e.time_fired_timestamp > started + 31
+                    for e in presses
+                )
+
+            await _wait(hass, pressed_late, 45)
+            await asyncio.sleep(6)
+            with pytest.raises(RemovalIncomplete) as err:
+                await _delete_device(hass, entry, Z2M_REMOTE)
+            assert err.value.translation_key == "removal_pending"
+            assert find_device(reg, (DOMAIN, Z2M_REMOTE), entry.entry_id) is not None
+            assert ir.async_get(hass).async_get_issue(DOMAIN, pending) is not None
+            assert entry.runtime_data.devices[Z2M_REMOTE]["removal"] == "removing"
+        # Its next press: the leave request goes out, it confirms.
+        await _wait(
+            hass, lambda: find_device(reg, (DOMAIN, Z2M_REMOTE), entry.entry_id) is None, 30
+        )
+        assert ir.async_get(hass).async_get_issue(DOMAIN, pending) is None
+
+        # The service: force removes at once on every hub.
+        light = find_device(reg, (DOMAIN, Z2M_LIGHT), entry.entry_id)
+        res = await hass.services.async_call(
+            DOMAIN,
+            "remove_device",
+            {"device_id": light.id, "force": True},
+            blocking=True,
+            return_response=True,
+        )
+        assert res["status"] == "removed"
+        await _wait(hass, lambda: find_device(reg, (DOMAIN, Z2M_LIGHT), entry.entry_id) is None)
 
         await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()

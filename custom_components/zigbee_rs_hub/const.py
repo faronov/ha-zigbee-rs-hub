@@ -60,6 +60,8 @@ PLATFORMS: Final = [
 SERVICE_PERMIT_JOIN: Final = "permit_join"
 SERVICE_REINTERVIEW: Final = "reinterview_device"
 SERVICE_RECONFIGURE: Final = "reconfigure_device"
+# `devices/remove` with `force` or (API 1.6) `cancel`; administrators only.
+SERVICE_REMOVE_DEVICE: Final = "remove_device"
 SERVICE_UPDATE_CATALOG: Final = "update_catalog"
 # Migration from ZHA / Zigbee2MQTT (docs/migration.md).
 SERVICE_IMPORT_FROM_ZHA: Final = "import_from_zha"
@@ -69,6 +71,7 @@ ATTR_DURATION: Final = "duration"
 ATTR_INCLUDE_GP: Final = "include_gp"
 ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
 ATTR_FORCE: Final = "force"
+ATTR_CANCEL: Final = "cancel"
 ATTR_BASE_URL: Final = "base_url"
 
 # Definitions catalog (device-support 9.3/9.4): the hub downloads nothing;

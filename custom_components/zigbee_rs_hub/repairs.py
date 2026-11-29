@@ -13,7 +13,12 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 
 from .const import DOMAIN
-from .monitor import ISSUE_CATALOG_FAILED, ISSUE_INTERVIEW_PARTIAL
+from .monitor import (
+    ISSUE_CATALOG_FAILED,
+    ISSUE_INTERVIEW_PARTIAL,
+    ISSUE_REMOVAL_FAILED,
+    ISSUE_REMOVAL_PENDING,
+)
 
 if TYPE_CHECKING:
     from .hub import ZigbeeRsHub
@@ -85,6 +90,58 @@ class CatalogRetryFlow(_HubActionFlow):
         await hub.catalog.async_update()
 
 
+class RemovalFlow(RepairsFlow):
+    """A removal waits for its sleeping device or failed: force it, or keep the device."""
+
+    def __init__(self, data: dict[str, str | int | float | None]) -> None:
+        """Flow for the issue's data (`entry_id`, `device`)."""
+        self._data = data
+
+    def _placeholders(self) -> dict[str, str]:
+        issue = ir.async_get(self.hass).async_get_issue(DOMAIN, self.issue_id)
+        return dict(issue.translation_placeholders or {}) if issue else {}
+
+    async def async_step_init(self, user_input: dict[str, str] | None = None) -> RepairsFlowResult:
+        """Force the removal, or keep the device."""
+        return self.async_show_menu(
+            step_id="init",
+            menu_options=["force", "keep"],
+            description_placeholders=self._placeholders(),
+        )
+
+    async def async_step_force(self, user_input: dict[str, str] | None = None) -> RepairsFlowResult:
+        """The hub forgets the device at once (`force`), HA too."""
+        return await self._confirm("force", user_input, force=True)
+
+    async def async_step_keep(self, user_input: dict[str, str] | None = None) -> RepairsFlowResult:
+        """The removal ends (`cancel`), the device stays."""
+        return await self._confirm("keep", user_input, cancel=True)
+
+    async def _confirm(
+        self, step_id: str, user_input: dict[str, str] | None, **params: bool
+    ) -> RepairsFlowResult:
+        placeholders = self._placeholders()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            hub = _hub(self.hass, self._data.get("entry_id"))
+            if hub is None or not hub.connected:
+                errors["base"] = "not_connected"
+            else:
+                try:
+                    await hub.async_remove_request(str(self._data.get("device")), **params)
+                except HomeAssistantError as err:
+                    errors["base"] = "failed"
+                    placeholders["error"] = str(err)
+                else:
+                    return self.async_create_entry(data={})
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=vol.Schema({}),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+
 async def async_create_fix_flow(
     hass: HomeAssistant, issue_id: str, data: dict[str, str | int | float | None] | None
 ) -> RepairsFlow:
@@ -94,4 +151,6 @@ async def async_create_fix_flow(
         return ReinterviewFlow(data)
     if issue_id.startswith(f"{ISSUE_CATALOG_FAILED}_"):
         return CatalogRetryFlow(data)
+    if issue_id.startswith((f"{ISSUE_REMOVAL_PENDING}_", f"{ISSUE_REMOVAL_FAILED}_")):
+        return RemovalFlow(data)
     return ConfirmRepairFlow()
