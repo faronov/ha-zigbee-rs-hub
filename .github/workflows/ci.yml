@@ -45,8 +45,7 @@ jobs:
         # integration supports (hub 0.4.2 is API 1.4: a restore answers the
         # replaced network's backup as a summary, `previous_backup`) and the
         # hub's main with API 1.6 (device removal waits for the device).
-        # TODO: replace 72de9388… (zigbee-rs-hub #121) with hub-v0.4.4 once released.
-        hub_ref: ${{ fromJSON((inputs.hub_ref || vars.HUB_REF) && format('["{0}"]', inputs.hub_ref || vars.HUB_REF) || '["hub-v0.4.1", "hub-v0.4.2", "72de93889d6ffb353a5ec1cc76f347a685940c2b"]') }}
+        hub_ref: ${{ fromJSON((inputs.hub_ref || vars.HUB_REF) && format('["{0}"]', inputs.hub_ref || vars.HUB_REF) || '["hub-v0.4.1", "hub-v0.4.2", "hub-v0.4.4"]') }}
     env:
       HUB_REF: ${{ matrix.hub_ref }}
       HUBCTL: ${{ github.workspace }}/zigbee-rs-hub/target/debug/hubctl
