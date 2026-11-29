@@ -100,7 +100,7 @@
       },
       "device_pictures": {
         "title": "Device pictures",
-        "description": "Zigbee2MQTT's picture of each device's model, as the hub's web UI shows it: an image entity (Picture) per device. Home Assistant downloads the pictures from www.zigbee2mqtt.io and keeps them in its cache directory; nothing goes to the hub.",
+        "description": "Zigbee2MQTT's picture of each device's model, as the hub's web UI shows it: an image entity (Picture) per device. Home Assistant downloads the pictures from zigbee2mqtt.io and keeps them in its cache directory; nothing goes to the hub.",
         "data": {
           "device_pictures": "Device pictures from zigbee2mqtt.io"
         },
