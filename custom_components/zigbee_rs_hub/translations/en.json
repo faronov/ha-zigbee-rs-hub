@@ -15,6 +15,10 @@
           "token": "API token of the hub."
         }
       },
+      "hassio_confirm": {
+        "title": "zigbee-rs hub",
+        "description": "Add the hub of the Home Assistant add-on {addon}?"
+      },
       "reauth_confirm": {
         "title": "Authenticate again",
         "description": "The hub at {host} refused the API token. Enter the current token (hub console: `token`).",
@@ -41,7 +45,11 @@
       "already_configured": "Device is already configured",
       "reauth_successful": "Re-authentication was successful",
       "reconfigure_successful": "Re-configuration was successful",
-      "wrong_hub": "This address belongs to a different hub (another coordinator IEEE)."
+      "wrong_hub": "This address belongs to a different hub (another coordinator IEEE).",
+      "cannot_connect": "Failed to connect",
+      "invalid_auth": "Invalid authentication",
+      "unknown": "Unexpected error",
+      "invalid_discovery_info": "The add-on announced its hub without an address or a token."
     }
   },
   "options": {

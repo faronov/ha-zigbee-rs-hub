@@ -15,6 +15,10 @@
           "token": "Токен API хаба."
         }
       },
+      "hassio_confirm": {
+        "title": "zigbee-rs hub",
+        "description": "Добавить хаб дополнения Home Assistant {addon}?"
+      },
       "reauth_confirm": {
         "title": "Повторная аутентификация",
         "description": "Хаб {host} отклонил токен API. Введите текущий токен (консоль хаба: `token`).",
@@ -41,7 +45,11 @@
       "already_configured": "Это устройство уже добавлено",
       "reauth_successful": "Повторная аутентификация выполнена успешно",
       "reconfigure_successful": "Перенастройка выполнена успешно",
-      "wrong_hub": "По этому адресу находится другой хаб (другой IEEE координатора)."
+      "wrong_hub": "По этому адресу находится другой хаб (другой IEEE координатора).",
+      "cannot_connect": "Не удалось подключиться",
+      "invalid_auth": "Ошибка аутентификации",
+      "unknown": "Непредвиденная ошибка",
+      "invalid_discovery_info": "Дополнение сообщило о хабе без адреса или токена."
     }
   },
   "options": {

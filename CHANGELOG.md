@@ -8,6 +8,15 @@ with the hub firmware, from `integrations/home-assistant` of
 history is kept in this repository). The README's compatibility table lists
 the hub firmware each version needs.
 
+## Unreleased
+
+- **The zigbee-rs hub add-on is discovered**: the add-on
+  ([faronov/ha-addons](https://github.com/faronov/ha-addons), the hub for
+  Linux) announces its hub through the Supervisor (service
+  `zigbee_rs_hub`); the integration offers it under Discovered and adds it
+  with a confirmation, taking the address, port and token from the add-on.
+  A hub already set up takes the add-on's address and token.
+
 ## 0.9.0 (2026-11-29)
 
 - **Device removal as in Zigbee2MQTT** (hub 0.4.4, API 1.6): the hub asks

@@ -27,6 +27,7 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
     TextSelectorType,
 )
+from homeassistant.helpers.service_info.hassio import HassioServiceInfo
 
 from .api import CannotConnect, HubClient, HubError, InvalidAuth, hub_url
 from .const import (
@@ -61,9 +62,15 @@ def _schema(defaults: Mapping[str, Any], with_token: bool = True) -> vol.Schema:
 
 
 class ZigbeeRsHubConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Manual set-up (the hub does not advertise itself over mDNS yet)."""
+    """Manual set-up, or the hub of a zigbee-rs hub add-on (Supervisor discovery).
+
+    The hubs do not advertise themselves over mDNS yet.
+    """
 
     VERSION = 1
+
+    _discovered: dict[str, Any]
+    _addon: str
 
     @staticmethod
     @callback
@@ -118,6 +125,46 @@ class ZigbeeRsHubConfigFlow(ConfigFlow, domain=DOMAIN):
                 )
         return self.async_show_form(
             step_id="user", data_schema=_schema(user_input or {}), errors=errors
+        )
+
+    async def async_step_hassio(self, discovery_info: HassioServiceInfo) -> ConfigFlowResult:
+        """The zigbee-rs hub add-on announced its hub: host, port, path and token."""
+        cfg = discovery_info.config
+        try:
+            data = {
+                CONF_HOST: str(cfg[CONF_HOST]),
+                CONF_PORT: int(cfg.get(CONF_PORT, DEFAULT_PORT)),
+                CONF_TOKEN: str(cfg[CONF_TOKEN]),
+                CONF_PATH: str(cfg.get(CONF_PATH) or DEFAULT_PATH),
+            }
+        except (KeyError, TypeError, ValueError):
+            return self.async_abort(reason="invalid_discovery_info")
+        errors: dict[str, str] = {}
+        info = await self._try(data, errors)
+        if info is None:
+            return self.async_abort(reason=errors["base"])
+        await self.async_set_unique_id(self._unique_id(data, info))
+        # The add-on's address and token win over what an entry kept.
+        self._abort_if_unique_id_configured(
+            updates={k: data[k] for k in (CONF_HOST, CONF_PORT, CONF_TOKEN, CONF_PATH)}
+        )
+        self._discovered = data
+        self._addon = discovery_info.name
+        self.context["title_placeholders"] = {"name": discovery_info.name}
+        return await self.async_step_hassio_confirm()
+
+    async def async_step_hassio_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Add the hub of the add-on."""
+        if user_input is not None:
+            return self.async_create_entry(
+                title=self._addon,
+                data=self._discovered,
+                options={CONF_SYNC_TIME_ZONE: True},
+            )
+        return self.async_show_form(
+            step_id="hassio_confirm", description_placeholders={"addon": self._addon}
         )
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:

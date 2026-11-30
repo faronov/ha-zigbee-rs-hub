@@ -11,6 +11,7 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_TOKEN
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.service_info.hassio import HassioServiceInfo
 
 from .fake_hub import COORDINATOR_IEEE, TOKEN, FakeHub
 
@@ -106,6 +107,66 @@ async def test_user_flow_already_configured_updates_address(
     assert result["reason"] == "already_configured"
     assert entry.data[CONF_HOST] == "127.0.0.1"
     assert entry.data[CONF_PORT] == fake_hub.port
+
+
+def _addon(config: dict) -> HassioServiceInfo:
+    return HassioServiceInfo(
+        config=config, name="zigbee-rs hub", slug="a0d7b954_zigbee_rs_hub", uuid="1234"
+    )
+
+
+async def _discover(hass: HomeAssistant, config: dict) -> dict:
+    return await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_HASSIO}, data=_addon(config)
+    )
+
+
+async def test_addon_discovery_creates_entry(hass: HomeAssistant, fake_hub: FakeHub) -> None:
+    """The zigbee-rs hub add-on's discovery: a confirmation, then the entry."""
+    config = {
+        CONF_HOST: "127.0.0.1",
+        CONF_PORT: fake_hub.port,
+        CONF_PATH: "/api",
+        CONF_TOKEN: TOKEN,
+    }
+    result = await _discover(hass, config)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "hassio_confirm"
+    assert result["description_placeholders"] == {"addon": "zigbee-rs hub"}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "zigbee-rs hub"
+    assert result["data"] == config
+    assert result["result"].unique_id == COORDINATOR_IEEE
+    await hass.async_block_till_done()
+    await hass.config_entries.async_unload(result["result"].entry_id)
+
+
+async def test_addon_discovery_updates_the_entry_or_aborts(
+    hass: HomeAssistant, fake_hub: FakeHub
+) -> None:
+    """A hub already set up takes the add-on's address and token; a token the
+    hub refuses, an unreachable hub or a message without the token abort."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=COORDINATOR_IEEE,
+        data={CONF_HOST: "10.0.0.9", CONF_PORT: 80, CONF_TOKEN: "old", CONF_PATH: "/api"},
+    )
+    entry.add_to_hass(hass)
+    config = {CONF_HOST: "127.0.0.1", CONF_PORT: fake_hub.port, CONF_TOKEN: TOKEN}
+    result = await _discover(hass, config)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert entry.data == {**config, CONF_PATH: "/api"}
+
+    for bad, reason in [
+        ({**config, CONF_TOKEN: "wrong"}, "invalid_auth"),
+        ({**config, CONF_PORT: _free_port()}, "cannot_connect"),
+        ({CONF_HOST: "127.0.0.1", CONF_PORT: fake_hub.port}, "invalid_discovery_info"),
+    ]:
+        result = await _discover(hass, bad)
+        assert result["type"] is FlowResultType.ABORT
+        assert result["reason"] == reason
 
 
 async def test_reauth(
