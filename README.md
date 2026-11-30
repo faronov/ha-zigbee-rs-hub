@@ -349,9 +349,18 @@ has, and the integration maps them 1:1 onto HA platforms.
   when the minute ends if it still holds, so the last event always tells the
   device's state.
 - **Repairs** (*Settings → System → Repairs*), removed again when resolved:
-  the hub's last restart was a crash (`hub/system` `reset_reason`: panic,
-  watchdog, brownout; kept over HA restarts, shown again after the next
-  crash, gone after a clean restart); the devices the catalog has no
+  the hub crashed: with crash reports (hub API 1.7) one issue per crash the
+  hub kept and nobody has seen yet, **zigbee-rs hub … crashed (version,
+  time)**, with the hub's report (firmware, reason, backtrace, how to decode
+  it); its fix flow saves the report and the core dump to
+  `/config/zigbee_rs_hub/crash/` with a download link for the core dump
+  (administrators), offers **Report on GitHub** (a prefilled new issue in
+  faronov/zigbee-rs-hub that you open and send yourself: Home Assistant
+  uploads nothing) and **Mark as seen** (`hub/crash/ack`: the hub keeps the
+  report, the issue goes; seen or cleared in the hub's web UI, it goes too).
+  Older hubs: the last restart was a crash (`hub/system` `reset_reason`:
+  panic, watchdog, brownout; kept over HA restarts, shown again after the
+  next crash, gone after a clean restart); the devices the catalog has no
   definition for (one issue listing them: they work on generic support); a
   device whose catalog matches need features this hub firmware lacks (one
   each, with the reason, e.g. `requires template.tuya_…`); an interview
@@ -437,6 +446,7 @@ What needs which hub firmware:
 | Radio firmware `update` entity, `ncp_update` (SONOFF Dongle Max) | 0.4.2 |
 | Device pictures (option; `definition_model` in the device record) | 0.1.8 |
 | Removal that waits for the device (pending and failed removal repair issues with Force remove, `remove_device` `cancel`) | 0.4.4 (API 1.6); before, Delete device and `remove_device` (`force`) remove at once |
+| Crash reports (a repair issue per crash with its report, saving the report and core dump, Report on GitHub, `save_crash_report`) | the next hub release (API 1.7, `hub/crash`); before, the reset-reason crash issue |
 
 Use the newest hub release with the newest integration; the end-to-end
 tests run against the hub releases in the `e2e` job's matrix of
@@ -519,7 +529,8 @@ From then on HACS tracks the installed version.
 | `device_added` / `device_updated` / `device_removed` | device registry |
 | `entity_event` | `event` entity fires `event_type` with the attributes; bus event `zigbee_rs_hub_action` (device triggers) |
 | device records, `interview_progress`, `resolution_changed` | bus event `zigbee_rs_hub_event` and logbook entries (joined, left, rejoined, removed, interview, definition); repair issues (partial interview, offline, left) |
-| `hub/system` `reset_reason`, `uptime_s` | `hub_crashed` event, repair issue of the crash |
+| `hub/system` `reset_reason`, `uptime_s` | `hub_crashed` event, repair issue of the crash (hubs before API 1.7) |
+| API 1.7: `hub/system` `crash.records`, `hub/crash`, `hub/crash/coredump`, `hub/crash/ack`, event `crash_updated` | a repair issue per unseen crash record (`crash_report`; fix: save the report and core dump, Report on GitHub, mark as seen), `hub_crashed` event, `save_crash_report` service, the core dump download (`/api/zigbee_rs_hub/<entry>/crash/<record>/coredump`, administrators, a signed link in the fix flow) |
 | HA service call | `entities/command {uid, command, params}` with HA's service and parameter names (`turn_on {brightness, transition, color_temp_kelvin, xy_color, hs_color}`, `set_value {value}`, `select_option {option}`, `press`, `set_temperature`, `set_cover_position`, …); hub errors become `HomeAssistantError` |
 | `network/permit_join` | Permit join button (254 s, Green Power included) and the `permit_join` service |
 | `devices/remove`, `devices/reinterview`, `devices/reconfigure`, `devices/diagnostics` | Delete device, services, device diagnostics |

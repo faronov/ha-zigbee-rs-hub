@@ -58,6 +58,8 @@ PLATFORMS: Final = [
 ]
 
 SERVICE_PERMIT_JOIN: Final = "permit_join"
+# The hub's crash report and core dump into /config (crash.py; API 1.7).
+SERVICE_SAVE_CRASH_REPORT: Final = "save_crash_report"
 SERVICE_REINTERVIEW: Final = "reinterview_device"
 SERVICE_RECONFIGURE: Final = "reconfigure_device"
 # `devices/remove` with `force` or (API 1.6) `cancel`; administrators only.

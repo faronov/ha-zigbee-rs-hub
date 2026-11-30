@@ -18,7 +18,7 @@ describes them):
 | `definition_resolved` | the record's `definition` layers (not while interviewed)  |
 | `definition_removed`  | the same, back to generic only                            |
 | `definition_missing`  | catalog/status `missing`: nothing to fetch, or refused    |
-| `hub_crashed`         | hub/system `reset_reason`: panic, watchdog, brownout      |
+| `hub_crashed`         | a new crash record (`hub/crash`, API 1.7), else hub/system `reset_reason` |
 
 A device's leaves and rejoins: at most two a minute; a change past that is
 fired when the minute ends, if it still holds (the last event always tells
@@ -27,7 +27,8 @@ not repeated. Every `entity_event` of an event entity is fired as
 `zigbee_rs_hub_action` (`type` = the event type, `subtype` as in
 device_trigger.py).
 
-Repair issues: the hub's last reset was a crash; the devices without a
+Repair issues: the hub crashed (API 1.7: one per crash record nobody has
+seen, crash.py; older hubs: the last reset was a crash); the devices without a
 definition (generic only: one issue listing them; a device whose catalog
 matches need features this firmware lacks: one each); an interview partial
 for hours (fix: re-interview); a device offline for a day or gone (left);
@@ -57,7 +58,7 @@ from homeassistant.helpers import (
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from . import const
+from . import const, crash
 from .api import HubApiError, HubError
 from .const import DOMAIN, EVENT_ACTION, EVENT_HUB
 
@@ -285,7 +286,12 @@ class HubMonitor:
             return
         if isinstance(system, dict):
             self.system = system
-            self._check_crash(system)
+            if crash.supported(system):
+                # The crash records' issues replace the reset reason's.
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id(ISSUE_HUB_CRASH, self._entry_id))
+                await self.hub.crashes.async_refresh()
+            else:
+                self._check_crash(system)
 
     # Hub events (after the hub applied them).
 
@@ -309,6 +315,11 @@ class HubMonitor:
             self._resolution_changed(event)
         elif topic == "entity_event":
             self._action(event)
+        elif topic == "crash_updated":
+            # Seen or cleared elsewhere (the hub's web UI).
+            self.hub.entry.async_create_background_task(
+                self.hass, self.hub.crashes.async_refresh(), f"{DOMAIN} hub/crash"
+            )
 
     @callback
     def _snapshot(self) -> None:
