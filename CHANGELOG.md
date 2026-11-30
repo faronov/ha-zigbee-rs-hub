@@ -15,7 +15,10 @@ the hub firmware each version needs.
   Linux) announces its hub through the Supervisor (service
   `zigbee_rs_hub`); the integration offers it under Discovered and adds it
   with a confirmation, taking the address, port and token from the add-on.
-  A hub already set up takes the add-on's address and token.
+  A hub already set up takes the add-on's address and token. A hub whose
+  radio is not up yet (no coordinator IEEE) adds no entry: an entry for its
+  address is that hub, otherwise the discovery comes again at the add-on's
+  or Home Assistant's next start (no duplicate entry keyed by the address).
 
 ## 0.9.0 (2026-11-29)
 

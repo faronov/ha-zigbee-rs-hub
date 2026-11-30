@@ -169,6 +169,61 @@ async def test_addon_discovery_updates_the_entry_or_aborts(
         assert result["reason"] == reason
 
 
+async def test_addon_discovery_before_the_radio_is_up(
+    hass: HomeAssistant, fake_hub: FakeHub
+) -> None:
+    """A hub that does not know its coordinator's IEEE yet (its radio is not
+    up) adds no entry: an entry for its address is this hub, else the
+    discovery waits for the next start."""
+    fake_hub.coordinator_ieee = None
+    config = {CONF_HOST: "127.0.0.1", CONF_PORT: fake_hub.port, CONF_TOKEN: TOKEN}
+
+    # No entry: aborted, nothing added.
+    result = await _discover(hass, config)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "not_ready"
+    assert not hass.config_entries.async_entries(DOMAIN)
+
+    # The hub set up already (with its IEEE): no new flow, the entry is left.
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=COORDINATOR_IEEE,
+        data={CONF_HOST: "127.0.0.1", CONF_PORT: 80, CONF_TOKEN: "old", CONF_PATH: "/api"},
+    )
+    entry.add_to_hass(hass)
+    result = await _discover(hass, config)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert not hass.config_entries.flow.async_progress()
+    assert hass.config_entries.async_entries(DOMAIN) == [entry]
+    assert entry.data[CONF_TOKEN] == "old"
+
+    # Once the IEEE is known: the entry takes the add-on's address and token.
+    fake_hub.coordinator_ieee = COORDINATOR_IEEE
+    result = await _discover(hass, config)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert entry.data == {**config, CONF_PATH: "/api"}
+
+
+async def test_addon_discovery_of_a_hub_added_by_address(
+    hass: HomeAssistant, fake_hub: FakeHub
+) -> None:
+    """An entry added by hand before the hub knew its IEEE (unique ID
+    `host:port`) is the add-on's hub too: no second entry."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=f"127.0.0.1:{fake_hub.port}",
+        data={CONF_HOST: "127.0.0.1", CONF_PORT: fake_hub.port, CONF_TOKEN: TOKEN},
+    )
+    entry.add_to_hass(hass)
+    config = {CONF_HOST: "127.0.0.1", CONF_PORT: fake_hub.port, CONF_TOKEN: TOKEN}
+    result = await _discover(hass, config)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert hass.config_entries.async_entries(DOMAIN) == [entry]
+
+
 async def test_reauth(
     hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry
 ) -> None:

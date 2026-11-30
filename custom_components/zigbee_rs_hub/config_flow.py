@@ -143,11 +143,24 @@ class ZigbeeRsHubConfigFlow(ConfigFlow, domain=DOMAIN):
         info = await self._try(data, errors)
         if info is None:
             return self.async_abort(reason=errors["base"])
-        await self.async_set_unique_id(self._unique_id(data, info))
+        ieee = info.get("coordinator_ieee")
+        if not ieee:
+            # The hub's radio is not up yet (the add-on started with Home
+            # Assistant): without the coordinator's IEEE there is no unique
+            # ID to match an entry by, and a `host:port` one would duplicate
+            # an entry. An entry for this address is this hub; otherwise no
+            # entry until the IEEE is known (the discovery comes again when
+            # the add-on or Home Assistant starts next).
+            self._async_abort_entries_match({CONF_HOST: data[CONF_HOST]})
+            return self.async_abort(reason="not_ready")
+        await self.async_set_unique_id(ieee)
         # The add-on's address and token win over what an entry kept.
         self._abort_if_unique_id_configured(
             updates={k: data[k] for k in (CONF_HOST, CONF_PORT, CONF_TOKEN, CONF_PATH)}
         )
+        # An entry added by hand before the hub knew its IEEE (unique ID
+        # `host:port`) is this hub too.
+        self._async_abort_entries_match({CONF_HOST: data[CONF_HOST], CONF_PORT: data[CONF_PORT]})
         self._discovered = data
         self._addon = discovery_info.name
         self.context["title_placeholders"] = {"name": discovery_info.name}

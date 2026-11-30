@@ -49,7 +49,8 @@
       "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
       "invalid_auth": "[%key:common::config_flow::error::invalid_auth%]",
       "unknown": "[%key:common::config_flow::error::unknown%]",
-      "invalid_discovery_info": "The add-on announced its hub without an address or a token."
+      "invalid_discovery_info": "The add-on announced its hub without an address or a token.",
+      "not_ready": "The add-on's hub has no radio up yet: it is offered again when the add-on or Home Assistant starts next."
     }
   },
   "options": {
