@@ -33,6 +33,8 @@ the hub firmware each version needs.
   newest by default. `hub_crashed` events carry the firmware version and
   the record. Hubs before API 1.7 keep the reset-reason crash issue.
 - The integration depends on Home Assistant's `http` (the core dump download).
+  A report of the Linux hub (a Rust panic: no registers, backtrace or core
+  dump) has no decoding steps.
 - **The zigbee-rs hub add-on is discovered**: the add-on
   ([faronov/ha-addons](https://github.com/faronov/ha-addons), the hub for
   Linux) announces its hub through the Supervisor (service
