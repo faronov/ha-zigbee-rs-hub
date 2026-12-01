@@ -1278,7 +1278,7 @@
         },
         "code": {
           "name": "Код установки",
-          "description": "Код установки с CRC (hex, пробелы допустимы) или текст его QR-кода или этикетки: Z:<IEEE>$I:<код>…, Aqara, Hue, Bosch или <IEEE>,<код>."
+          "description": "Код установки с CRC (hex, пробелы допустимы) или текст его QR-кода или этикетки: Z:IEEE$I:код…, Aqara, Hue, Bosch или IEEE,код."
         },
         "ieee": {
           "name": "IEEE-адрес",

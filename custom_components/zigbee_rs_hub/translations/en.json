@@ -1278,7 +1278,7 @@
         },
         "code": {
           "name": "Install code",
-          "description": "The install code with its CRC (hex, spaces allowed), or the text of its QR code or label: Z:<IEEE>$I:<code>…, Aqara, Hue, Bosch, or <IEEE>,<code>."
+          "description": "The install code with its CRC (hex, spaces allowed), or the text of its QR code or label: Z:IEEE$I:code…, Aqara, Hue, Bosch, or IEEE,code."
         },
         "ieee": {
           "name": "IEEE address",
