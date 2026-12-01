@@ -24,6 +24,7 @@ from .api import CannotConnect, HubApiError, HubClient, HubError, InvalidAuth, h
 from .backup import BackupManager
 from .catalog import CatalogUpdater
 from .const import COMMAND_TIMEOUT, CONF_PATH, CONF_SYNC_TIME_ZONE, DEFAULT_PATH, DOMAIN, TOPICS
+from .crash import CrashReports
 from .hub_settings import HubSettings
 from .monitor import HubMonitor
 from .ota import OtaIndex, OtaStreams
@@ -153,6 +154,8 @@ class ZigbeeRsHub:
         self._ota_created: set[str] = set()
         # Life-cycle events on HA's bus and the repair issues (monitor.py).
         self.monitor = HubMonitor(hass, self)
+        # The hub's crash records and their repair issues (API 1.7).
+        self.crashes = CrashReports(hass, self)
         # Device-level entities of the integration (health sensors).
         self._device_listeners: list[Callable[[str], None]] = []
         self.settings = HubSettings(self)
