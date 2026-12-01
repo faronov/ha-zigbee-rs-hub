@@ -90,67 +90,30 @@ def _duration(s: int) -> str:
     return f"{s // 3600} h {s // 60 % 60} min"
 
 
+def _hex(v: Any) -> int:
+    """A register's value (`0x…` text), 0 when absent or not a number."""
+    try:
+        return int(str(v), 16)
+    except ValueError:
+        return 0
+
+
 def _num(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def report_text(record: dict[str, Any]) -> str:
-    """The Markdown report of a crash record, as the hub's web UI writes it (Copy report).
-
-    Firmware, when, why, where, the backtrace (the abort's caller first: a
-    failed `assert()` in images with silent assertions) and how to decode it:
-    with the release's ELF archive for a release build, else this build's
-    ELF; the core dump command when the crash wrote one; the log lines if
-    the record has them (`hub/crash {record}`).
-    """
+def _decoding(
+    record: dict[str, Any],
+    version: str,
+    sha: str,
+    backtrace: list[str],
+    addresses: list[str],
+    caller: str | None,
+    dump: Any,
+) -> list[str]:
+    """The backtrace and how to decode it (addr2line, the core dump)."""
     fw = record.get("firmware") or {}
-    version = str(fw.get("version") or "unknown")
-    sha = str(fw.get("elf_sha256") or "")
-    regs = record.get("registers") or {}
-    backtrace = [str(p) for p in record.get("backtrace") or []]
-    reason = str(record.get("reason") or "")
-    abort = re.search(r"abort\(\) was called at PC (0x[0-9a-fA-F]+)", reason)
-    caller = abort.group(1) if abort else None
-    addresses = list(dict.fromkeys(a for a in [caller, *backtrace] if a))
-    when = (
-        datetime.fromtimestamp(record["time"], UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
-        if _num(record.get("time"))
-        else "clock not set"
-    )
-    if _num(record.get("uptime_s")):
-        when += f", {_duration(int(record['uptime_s']))} after boot"
-    if record.get("boot_id"):
-        when += f" (boot `{record['boot_id']}`)"
-    kind = record.get("kind")
-    lines = [
-        f"### zigbee-rs hub crash report #{record.get('id')}",
-        "",
-        f"- **Firmware:** `{version}`, commit `{fw.get('commit') or 'unknown'}`, ELF SHA-256 `{sha}`",
-        f"- **Crashed:** {when}",
-        f"- **Reset:** {str(record.get('reset') or '-').replace('_', ' ')}{', ' + kind if kind else ''}",
-    ]
-    if reason:
-        lines.append(f"- **Reason:** `{reason}`")
-    if record.get("panic"):
-        lines.append(f"- **Rust panic:** `{str(record['panic']).replace(chr(10), ' ')}`")
-    core = record.get("core")
-    lines.append(
-        f"- **Task:** `{record.get('task') or '-'}`{f' on core {core}' if core is not None else ''}"
-    )
-    lines.append(
-        f"- **Registers:** PC {regs.get('pc')} A0 {regs.get('a0')} SP {regs.get('sp')}"
-        f" EXCCAUSE {regs.get('exccause')} EXCVADDR {regs.get('excvaddr')}"
-    )
-    alloc = record.get("alloc_failures")
-    if isinstance(alloc, dict) and alloc.get("count"):
-        lines.append(
-            f"- **Failed allocations:** {alloc['count']}, the last {alloc.get('last_size')} B"
-            f" (caps 0x{int(alloc.get('last_caps') or 0):x}) {int(alloc.get('last_ms') or 0) / 1000:g} s after boot"
-        )
-    dump = record.get("coredump")
-    if dump:
-        where = "in the hub's flash" if record.get("coredump_available") else "no longer in flash"
-        lines.append(f"- **Core dump:** {dump.get('size')} B ({where})")
+    lines: list[str] = []
     corrupted = " (corrupted after the last frame)" if record.get("backtrace_corrupted") else ""
     lines += ["", f"Backtrace{corrupted}:", "```", " ".join(backtrace), "```"]
     if caller:
@@ -177,6 +140,71 @@ def report_text(record: dict[str, Any]) -> str:
     if dump:
         lines.append("espcoredump.py info_corefile -c dump.elf app.elf")
     lines.append("```")
+    return lines
+
+
+def report_text(record: dict[str, Any]) -> str:
+    """The Markdown report of a crash record, as the hub's web UI writes it (Copy report).
+
+    Firmware, when, why, where, the backtrace (the abort's caller first: a
+    failed `assert()` in images with silent assertions) and how to decode it:
+    with the release's ELF archive for a release build, else this build's
+    ELF; the core dump command when the crash wrote one; the log lines if
+    the record has them (`hub/crash {record}`).
+    """
+    fw = record.get("firmware") or {}
+    version = str(fw.get("version") or "unknown")
+    sha = str(fw.get("elf_sha256") or "")
+    regs = record.get("registers") or {}
+    backtrace = [str(p) for p in record.get("backtrace") or []]
+    reason = str(record.get("reason") or "")
+    abort = re.search(r"abort\(\) was called at PC (0x[0-9a-fA-F]+)", reason)
+    caller = abort.group(1) if abort else None
+    addresses = list(dict.fromkeys(a for a in [caller, *backtrace] if a))
+    # Registers and a backtrace to decode (not the Linux hub's Rust panics).
+    native = bool(backtrace) or _hex(regs.get("pc")) != 0
+    when = (
+        datetime.fromtimestamp(record["time"], UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
+        if _num(record.get("time"))
+        else "clock not set"
+    )
+    if _num(record.get("uptime_s")):
+        when += f", {_duration(int(record['uptime_s']))} after boot"
+    if record.get("boot_id"):
+        when += f" (boot `{record['boot_id']}`)"
+    kind = record.get("kind")
+    lines = [
+        f"### zigbee-rs hub crash report #{record.get('id')}",
+        "",
+        f"- **Firmware:** `{version}`, commit `{fw.get('commit') or 'unknown'}`, ELF SHA-256 `{sha}`",
+        f"- **Crashed:** {when}",
+        f"- **Reset:** {str(record.get('reset') or '-').replace('_', ' ')}{', ' + kind if kind else ''}",
+    ]
+    if reason:
+        lines.append(f"- **Reason:** `{reason}`")
+    if record.get("panic"):
+        lines.append(f"- **Rust panic:** `{str(record['panic']).replace(chr(10), ' ')}`")
+    core = record.get("core")
+    lines.append(
+        f"- **Task:** `{record.get('task') or '-'}`{f' on core {core}' if core is not None else ''}"
+    )
+    if native:
+        lines.append(
+            f"- **Registers:** PC {regs.get('pc')} A0 {regs.get('a0')} SP {regs.get('sp')}"
+            f" EXCCAUSE {regs.get('exccause')} EXCVADDR {regs.get('excvaddr')}"
+        )
+    alloc = record.get("alloc_failures")
+    if isinstance(alloc, dict) and alloc.get("count"):
+        lines.append(
+            f"- **Failed allocations:** {alloc['count']}, the last {alloc.get('last_size')} B"
+            f" (caps 0x{int(alloc.get('last_caps') or 0):x}) {int(alloc.get('last_ms') or 0) / 1000:g} s after boot"
+        )
+    dump = record.get("coredump")
+    if dump:
+        where = "in the hub's flash" if record.get("coredump_available") else "no longer in flash"
+        lines.append(f"- **Core dump:** {dump.get('size')} B ({where})")
+    if native:
+        lines += _decoding(record, version, sha, backtrace, addresses, caller, dump)
     log = record.get("log")
     if log:
         text = "\n".join(str(line) for line in log).replace("```", "'''")

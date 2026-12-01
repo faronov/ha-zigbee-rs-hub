@@ -472,6 +472,10 @@ list):
 5. *Settings → Devices & services → Add integration → zigbee-rs hub*:
    host = the hub's IP address, port = `80` (`8099` for `hubctl serve`),
    API token = the output of the hub console `token`.
+   The hub of the [zigbee-rs hub add-on](https://github.com/faronov/ha-addons)
+   (zigbee-rs-hub for Linux) announces itself instead: *Settings → Devices &
+   services* lists it as discovered, and adding it needs a confirmation
+   only (its address and token come from the add-on).
 
 HACS shows new releases of this repository as updates (*Settings →
 Updates*); install, then restart Home Assistant.

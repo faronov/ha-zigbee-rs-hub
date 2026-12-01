@@ -427,6 +427,34 @@ def test_the_report_names_the_build_and_how_to_decode_it() -> None:
         assert want in text, text
     for unwanted in ["espcoredump", "abort's caller", "tar.zst", "<details>"]:
         assert unwanted not in text, text
+    # The Linux hub's Rust panic: no registers or backtrace to decode.
+    zero = "0x00000000"
+    text = crash.report_text(
+        record(
+            2,
+            firmware={
+                "version": "zigbee-rs-hub-0.5.0",
+                "commit": "",
+                "elf_sha256": "34" * 32,
+                "release": False,
+            },
+            reason="Rust panic",
+            panic="thread 'hub-app' panicked at src/app.rs:1:1: x",
+            task="hub-app",
+            core=None,
+            registers={"pc": zero, "a0": zero, "sp": zero, "excvaddr": zero, "exccause": 0},
+            backtrace=[],
+            alloc_failures=None,
+        )
+    )
+    for want in [
+        "`zigbee-rs-hub-0.5.0`",
+        "- **Rust panic:** `thread 'hub-app' panicked at src/app.rs:1:1: x`",
+        "- **Task:** `hub-app`\n",
+    ]:
+        assert want in text, text
+    for unwanted in ["Registers", "Backtrace", "addr2line", "Decode"]:
+        assert unwanted not in text, text
 
 
 def test_the_github_link_fits_a_url() -> None:
