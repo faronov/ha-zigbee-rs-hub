@@ -46,8 +46,10 @@ from .const import (
     SERVICE_RECONFIGURE,
     SERVICE_REINTERVIEW,
     SERVICE_REMOVE_DEVICE,
+    SERVICE_SAVE_CRASH_REPORT,
     SERVICE_UPDATE_CATALOG,
 )
+from .crash import CoredumpView
 from .hub import RemovalIncomplete, ZigbeeRsHub
 from .monitor import async_delete_entry_issues
 
@@ -107,6 +109,12 @@ COPY_NAMES_AREAS_SCHEMA = vol.Schema(
     {
         vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
         vol.Optional("overwrite", default=False): cv.boolean,
+    }
+)
+SAVE_CRASH_REPORT_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        vol.Optional("record"): vol.All(vol.Coerce(int), vol.Range(min=1)),
     }
 )
 UPDATE_CATALOG_SCHEMA = vol.Schema(
@@ -216,6 +224,18 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def copy_names_areas(call: ServiceCall) -> ServiceResponse:
         return await zha_import.async_copy_names_areas(hass, one_hub(call), call.data["overwrite"])
 
+    async def save_crash_report(call: ServiceCall) -> ServiceResponse:
+        hub = one_hub(call)
+        await hub.crashes.async_refresh()
+        if not hub.crashes.supported:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="no_crash_reports"
+            )
+        record = call.data.get("record") or max(hub.crashes.records, default=None)
+        if record is None:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_crash")
+        return {"record": record, **await hub.crashes.async_save(record)}
+
     # Both read files and use the hub's token: administrators only.
     async_register_admin_service(
         hass,
@@ -233,6 +253,17 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         COPY_NAMES_AREAS_SCHEMA,
         SupportsResponse.OPTIONAL,
     )
+    # Writes into /config: administrators only.
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_SAVE_CRASH_REPORT,
+        save_crash_report,
+        SAVE_CRASH_REPORT_SCHEMA,
+        SupportsResponse.OPTIONAL,
+    )
+    # The core dump of a crash as a download (the fix flow's link; administrators).
+    hass.http.register_view(CoredumpView())
     # The device leaves the network (and is forgotten at once with force).
     async_register_admin_service(
         hass,

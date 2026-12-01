@@ -564,6 +564,50 @@
       "title": "{hub} restarted after a crash",
       "description": "The zigbee-rs hub {hub} restarted after a {reason}; it booted at {boot}. Devices and settings are kept, but a crash is a firmware bug or a power problem (a brownout: check the power supply). The hub's console command `info` shows the last panic record: report it with the hub's diagnostics.\n\nThis issue goes when the hub restarts cleanly. Ignore it to hide it until the next crash."
     },
+    "crash_report": {
+      "title": "zigbee-rs hub {hub} crashed ({version}, {time})",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "{hub} crashed: {reset}",
+            "description": "Crash {record} of {hub}: firmware {version}, at {time}, task `{task}`: {reason}. The hub restarted by itself; devices and settings are kept. A crash is a firmware bug (or, with a brownout, the power supply): the report below names the firmware and where it crashed.\n\n{report}",
+            "menu_options": {
+              "save": "Save the report and the core dump",
+              "github": "Report on GitHub",
+              "ack": "Mark as seen"
+            }
+          },
+          "save": {
+            "title": "Saved",
+            "description": "Report: `{report_file}`\nCore dump: `{coredump_file}`\n\n[Download the core dump]({download}) (the link is valid for an hour).\n\nDecode it with the ELF of firmware {version} (the report says where to find it).",
+            "submit": "Back"
+          },
+          "save_report": {
+            "title": "Saved",
+            "description": "Report: `{report_file}`\n\nThe hub's flash holds no core dump of this crash (only the Thread Border Router board's S3 writes one, and the next crash replaces it).",
+            "submit": "Back"
+          },
+          "save_failed": {
+            "title": "Not saved",
+            "description": "The report of crash {record} was not saved.",
+            "submit": "Back"
+          },
+          "github": {
+            "title": "Report on GitHub",
+            "description": "[Open a new issue in faronov/zigbee-rs-hub]({url}) with the report filled in. Home Assistant sends nothing: you see the issue before you submit it on GitHub, with your GitHub account. The log before the crash may name your devices; edit it out if you like. Attach the core dump (Save) to the issue if you want.",
+            "submit": "Back"
+          },
+          "ack": {
+            "title": "Mark crash {record} as seen?",
+            "description": "The hub keeps the record (Settings › Diagnostics › Crashes in its web UI) and this issue goes. A new crash opens a new one."
+          }
+        },
+        "error": {
+          "failed": "That did not work: {error}",
+          "not_connected": "The hub is not connected."
+        }
+      }
+    },
     "catalog_failed": {
       "title": "The definitions catalog update failed on {hub}",
       "fix_flow": {
@@ -686,6 +730,12 @@
     },
     "removal_cancel_unsupported": {
       "message": "Cancelling a removal needs hub firmware 0.4.4 or newer (API 1.6)."
+    },
+    "no_crash_reports": {
+      "message": "This hub keeps no crash reports (hub firmware with API 1.7 or newer)."
+    },
+    "no_crash": {
+      "message": "The hub keeps no crash record."
     }
   },
   "services": {
@@ -746,6 +796,20 @@
         "cancel": {
           "name": "Cancel",
           "description": "End a removal that waits for the device or failed; the device stays (hub firmware 0.4.4 or newer)."
+        }
+      }
+    },
+    "save_crash_report": {
+      "name": "Save crash report",
+      "description": "Saves the hub's crash report (Markdown) and, if the hub has it, the crash's core dump (ELF) to /config/zigbee_rs_hub/crash/. Administrators only.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hub",
+          "description": "The hub (needed with more than one)."
+        },
+        "record": {
+          "name": "Crash record",
+          "description": "The crash record's ID; the newest when empty."
         }
       }
     },

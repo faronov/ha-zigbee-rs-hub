@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import voluptuous as vol
 
+from homeassistant.components.http.auth import async_sign_path
 from homeassistant.components.repairs import ConfirmRepairFlow, RepairsFlow, RepairsFlowResult
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
@@ -13,6 +16,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 
 from .const import DOMAIN
+from .crash import COREDUMP_URL, ISSUE_CRASH_REPORT, github_url
 from .monitor import (
     ISSUE_CATALOG_FAILED,
     ISSUE_INTERVIEW_PARTIAL,
@@ -24,6 +28,8 @@ if TYPE_CHECKING:
     from .hub import ZigbeeRsHub
 
 REINTERVIEW_TIMEOUT = 60.0
+# How long the core dump's download link works.
+DOWNLOAD_LINK_VALID = timedelta(hours=1)
 
 
 def _hub(hass: HomeAssistant, entry_id: object) -> ZigbeeRsHub | None:
@@ -142,6 +148,129 @@ class RemovalFlow(RepairsFlow):
         )
 
 
+class CrashReportFlow(RepairsFlow):
+    """A crash the hub kept: save its report and core dump, report it, or mark it seen.
+
+    Reporting is a link to a prefilled GitHub issue the user opens and sends.
+    """
+
+    def __init__(self, data: dict[str, str | int | float | None]) -> None:
+        """Flow for the issue's data (`entry_id`, `record`)."""
+        self._data = data
+
+    @property
+    def _record(self) -> int:
+        return int(self._data.get("record") or 0)
+
+    def _placeholders(self) -> dict[str, str]:
+        issue = ir.async_get(self.hass).async_get_issue(DOMAIN, self.issue_id)
+        return dict(issue.translation_placeholders or {}) if issue else {}
+
+    async def async_step_init(self, user_input: dict[str, str] | None = None) -> RepairsFlowResult:
+        """Save the files, report on GitHub, or mark the crash seen."""
+        return self.async_show_menu(
+            step_id="init",
+            menu_options=["save", "github", "ack"],
+            description_placeholders=self._placeholders(),
+        )
+
+    async def async_step_save(self, user_input: dict[str, str] | None = None) -> RepairsFlowResult:
+        """The report and the core dump into /config (and a download link); back to the menu.
+
+        The result: `save` (with the core dump and its link), `save_report`
+        (the hub has no dump of this crash) or `save_failed`.
+        """
+        if user_input is not None:
+            return await self.async_step_init()
+        placeholders = self._placeholders()
+        errors: dict[str, str] = {}
+        hub = _hub(self.hass, self._data.get("entry_id"))
+        step = "save_failed"
+        if hub is None or not hub.connected:
+            errors["base"] = "not_connected"
+        else:
+            try:
+                saved = await hub.crashes.async_save(self._record)
+            except HomeAssistantError as err:
+                errors["base"] = "failed"
+                placeholders["error"] = str(err)
+            else:
+                placeholders["report_file"] = saved["report"] or "-"
+                step = "save_report"
+                if saved["coredump"]:
+                    step = "save"
+                    placeholders["coredump_file"] = saved["coredump"]
+                    path = COREDUMP_URL.format(entry_id=hub.entry.entry_id, record=self._record)
+                    placeholders["download"] = async_sign_path(self.hass, path, DOWNLOAD_LINK_VALID)
+        return self.async_show_form(
+            step_id=step,
+            data_schema=vol.Schema({}),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+    async def async_step_save_report(
+        self, user_input: dict[str, str] | None = None
+    ) -> RepairsFlowResult:
+        """Saved without a core dump: back to the menu."""
+        return await self.async_step_init()
+
+    async def async_step_save_failed(
+        self, user_input: dict[str, str] | None = None
+    ) -> RepairsFlowResult:
+        """Not saved: back to the menu."""
+        return await self.async_step_init()
+
+    async def async_step_github(
+        self, user_input: dict[str, str] | None = None
+    ) -> RepairsFlowResult:
+        """A link to a new issue with the report: nothing leaves without the user."""
+        if user_input is not None:
+            return await self.async_step_init()
+        placeholders = self._placeholders()
+        errors: dict[str, str] = {}
+        hub = _hub(self.hass, self._data.get("entry_id"))
+        record = hub.crashes.records.get(self._record) if hub is not None else None
+        if hub is not None and hub.connected:
+            # With its log lines, when the hub answers.
+            with contextlib.suppress(HomeAssistantError):
+                record = await hub.crashes.async_record(self._record)
+        if record is None:
+            errors["base"] = "not_connected"
+            placeholders["url"] = "-"
+        else:
+            placeholders["url"] = github_url(record)
+        return self.async_show_form(
+            step_id="github",
+            data_schema=vol.Schema({}),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+    async def async_step_ack(self, user_input: dict[str, str] | None = None) -> RepairsFlowResult:
+        """Mark the crash seen on the hub (`hub/crash/ack`): the issue goes."""
+        placeholders = self._placeholders()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            hub = _hub(self.hass, self._data.get("entry_id"))
+            if hub is None or not hub.connected:
+                errors["base"] = "not_connected"
+            else:
+                try:
+                    await hub.crashes.async_ack(self._record)
+                except HomeAssistantError as err:
+                    errors["base"] = "failed"
+                    placeholders["error"] = str(err)
+                else:
+                    return self.async_create_entry(data={})
+        return self.async_show_form(
+            step_id="ack",
+            data_schema=vol.Schema({}),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+
 async def async_create_fix_flow(
     hass: HomeAssistant, issue_id: str, data: dict[str, str | int | float | None] | None
 ) -> RepairsFlow:
@@ -153,4 +282,6 @@ async def async_create_fix_flow(
         return CatalogRetryFlow(data)
     if issue_id.startswith((f"{ISSUE_REMOVAL_PENDING}_", f"{ISSUE_REMOVAL_FAILED}_")):
         return RemovalFlow(data)
+    if issue_id.startswith(f"{ISSUE_CRASH_REPORT}_"):
+        return CrashReportFlow(data)
     return ConfirmRepairFlow()
