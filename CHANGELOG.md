@@ -18,6 +18,17 @@ the hub firmware each version needs.
   Schneider/Wiser, Danfoss, Legrand …) pair. The hub checks the code (its
   CRC) and says what is wrong; hubs on an EmberZNet or Z-Stack radio take
   codes, the zigbee-rs NCP not yet.
+- **Thread BR S3 updates** (hub 0.5.0, the safeboot layout): the **Hub
+  firmware** entity installs through the hub's updater: the image of the
+  board `firmware/status` names, downloaded and checked in Home Assistant,
+  then `firmware/safeboot {for: upload}`, the updater's `GET /status` on
+  the hub's address and `POST /upload` with the API token and SHA-256
+  (progress); the install waits out the hub's 30–90 s away and reports the
+  version it came back with (the updater puts the last good release back
+  if the new one never confirms itself). The **Radio firmware** entity
+  offers the release's `thread-br-h2-ncp` app image for the S3's H2
+  (`ncp/update/status` `chip: ESP32-H2`), flashed by the hub through the
+  H2's ROM loader as the Dongle Max's MG24 GBL is.
 - **Crash reports** (hub API 1.7): every crash the hub kept and nobody has
   seen yet is a repair issue, **zigbee-rs hub … crashed (version, time)**,
   with its report, written from the hub's record as the hub's web UI

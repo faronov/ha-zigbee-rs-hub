@@ -133,6 +133,15 @@ class FakeMaintenance:
         self.ncp_fail = False
         # The kept network's restore onto the new firmware.
         self.ncp_restore = "done"
+        # `ncp/update/status` `chip` (None: not reported).
+        self.ncp_chip: str | None = None
+        # The safeboot layout's updater (`firmware/safeboot`): its `GET
+        # /status` while the hub is away (None: the hub runs), the image it
+        # took and how it answers an upload.
+        self.updater: dict[str, Any] | None = None
+        self.updater_written: bytes | None = None
+        self.updater_headers: dict[str, str] = {}
+        self.updater_refuse: str | None = None
         self._tasks: set[asyncio.Task[Any]] = set()
 
     def info(self) -> dict[str, Any]:
@@ -152,9 +161,67 @@ class FakeMaintenance:
         }
         self.firmware["version"] = f"zrh-donglem-{version}"
 
+    def s3_safeboot(self, version: str = "0.5.0", board: str = "thread-br-s3-hub-4mb-opi") -> None:
+        """Make the fake a Thread BR S3 on the safeboot layout (its H2 updater too)."""
+        self.maintenance = ["diagnostics", "backup", "restore", "firmware", "ncp_update"]
+        self.hub.name = f"zigbee-rs-hub {version}"
+        self.system = {
+            "version": f"tbr-hub-{version}",
+            "build": {"features": "zrhp,app,mqtt-lite", "psram": "octal"},
+        }
+        self.firmware = {
+            "method": "safeboot",
+            "running": "app",
+            "version": f"tbr-hub-{version}",
+            "trial": "confirmed",
+            "board": board,
+            "safeboot": "zrh-safeboot-0.1.0",
+            "last_good": version,
+            "last_update": None,
+            "offline_s": 90,
+            "upload_url": "/upload",
+            "status_url": "/status",
+        }
+        self.fw_image_version = f"tbr-hub-{version}"
+        self.ncp_chip = "ESP32-H2"
+
+    async def updater_status(self, _request: web.Request) -> web.Response:
+        """The updater's `GET /status` (the hub itself has no such path)."""
+        if self.updater is None:
+            raise web.HTTPNotFound
+        return web.json_response(self.updater)
+
+    async def updater_upload(self, request: web.Request) -> web.Response:
+        """The updater's `POST /upload`: the image, then the hub on the new firmware."""
+        if self.updater is None:
+            raise web.HTTPNotFound
+        self.updater_headers = dict(request.headers)
+        if request.headers.get("Authorization") != f"Bearer {self.hub.token}":
+            return web.json_response({"error": "unauthorized"}, status=401)
+        data = await request.read()
+        if self.updater_refuse is not None:
+            self.updater |= {"state": "failed", "message": self.updater_refuse}
+            return web.json_response(
+                {"error": "invalid_value", "message": self.updater_refuse}, status=400
+            )
+        self.updater_written = data
+        version = self.fw_image_version
+        self.updater |= {"state": "rebooting", "message": f"{version} installed"}
+        self.firmware |= {
+            "version": version,
+            "trial": "pending",
+            "last_update": f"installed {version}",
+        }
+        self.hub.name = f"zigbee-rs-hub {version.rsplit('-', 1)[1]}"
+        asyncio.get_running_loop().call_later(0.05, self._updater_done)
+        return web.json_response({"version": version})
+
+    def _updater_done(self) -> None:
+        self.updater = None
+
     def ncp_status(self) -> dict[str, Any]:
         """`ncp/update/status`."""
-        return {
+        return ({"chip": self.ncp_chip} if self.ncp_chip else {}) | {
             "backend": {"running": self.ncp_backend, "setting": "auto"},
             "image": self.ncp_image,
             "store": {"size": 655360, "available": True},
@@ -209,7 +276,7 @@ class FakeMaintenance:
         task.add_done_callback(self._tasks.discard)
 
     def _rebooted(self) -> None:
-        if self.firmware["state"] == "ready":
+        if self.firmware.get("state") == "ready":
             version = self.firmware.pop("ready_version")
             self.firmware |= {"version": version, "state": "idle"}
             self.hub.name = f"zigbee-rs-hub {version.rsplit('-', 1)[1]} ({DONGLE_NAME})"
@@ -298,7 +365,7 @@ class FakeMaintenance:
         fw = self.firmware
         if kind == "firmware/status":
             status = copy.deepcopy(fw)
-            if fw["state"] == "uploading" and self.fw_upload is not None:
+            if fw.get("state") == "uploading" and self.fw_upload is not None:
                 if self.fw_advancing:
                     self.fw_upload.extend(bytes(4096))
                 status |= {"written": len(self.fw_upload), "size": self.fw_expect[0]}
@@ -343,6 +410,20 @@ class FakeMaintenance:
             self.fw_upload = None
             fw["state"] = "idle"
             await ok({})
+        elif kind == "firmware/safeboot":
+            if fw.get("method") != "safeboot":
+                await err("unsupported", "no updater")
+                return
+            await ok({"rebooting": True, "safeboot": "waits for an upload", "offline_s": 90})
+            self.updater = {
+                "mode": "safeboot",
+                "safeboot": "zrh-safeboot-0.1.0",
+                "state": "waiting",
+                "message": "waiting for an image (upload)",
+                "done": 0,
+                "total": 0,
+            }
+            self._spawn(self.hub.drop())
 
     async def _ncp(self, kind: str, req: dict[str, Any], ok, err) -> None:
         if kind == "ncp/update/status":
@@ -458,6 +539,13 @@ def hub_manifest(version: str, app: bytes, devtools_app: bytes = b"dev") -> dict
         "version": version,
         "boards": [
             board("thread-br-s3-hub-8mb", "tbr-hub", ["mqtt", "ota"], "tbr-hub.bin", b"s3"),
+            board(
+                "thread-br-s3-hub-4mb-opi",
+                "tbr-hub",
+                ["mqtt-lite"],
+                f"zigbee-rs-hub-{version}-thread-br-s3-hub-4mb-opi-app.bin",
+                app,
+            ),
             board(
                 "sonoff-dongle-max",
                 "zrh-donglem",

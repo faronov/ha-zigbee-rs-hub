@@ -1,27 +1,39 @@
 """Firmware of the hub itself and of its NCP, from GitHub releases.
 
 Hub: a hub with the self-update API (`firmware/*`, maintenance feature
-`firmware`; the SONOFF Dongle Max today, docs/dongle-max.md "Self-update")
-gets an `update` entity. The newest `hub-v*` release of
+`firmware`) gets an `update` entity. The newest `hub-v*` release of
 faronov/zigbee-rs-hub names its images per board in `release-manifest.json`;
-the board is picked by the running image (`zrh-donglem`, `tbr-hub`), the
-edition (`devtools`) and the PSRAM variant (`hub/system`). Home Assistant
-downloads the app image, checks its SHA-256 against the manifest and
-`SHA256SUMS`, uploads it in 4 KiB chunks (`firmware/begin`, `chunk`,
-`end`: the hub checks it again and selects it) and reboots the hub
-(`hub/reboot`). The first update of a Dongle Max writes over SONOFF's
-application (`replace_stock`): only with the entry's option. Hubs without
-the API (the ESP32-S3 Thread Border Router hub, the 4 MB layout) get no
-entity.
+the board is the one `firmware/status` names (`board`), else it is picked by
+the running image (`zrh-donglem`, `tbr-hub`), the edition (`devtools`) and
+the PSRAM variant (`hub/system`). Home Assistant downloads the app image and
+checks its SHA-256 against the manifest and `SHA256SUMS`; then:
+
+- A/B slots (the gateways: SONOFF Dongle Max, SLZB-06; docs/dongle-max.md
+  "Self-update"): it uploads it in 4 KiB chunks (`firmware/begin`, `chunk`,
+  `end`: the hub checks it again and selects it) and reboots the hub
+  (`hub/reboot`). The first update of a Dongle Max writes over SONOFF's
+  application (`replace_stock`): only with the entry's option.
+- The safeboot layout (the Thread BR board's ESP32-S3 from 0.5.0,
+  `firmware/status` `method: safeboot`; docs/safeboot.md): the hub reboots
+  into its updater (`firmware/safeboot {for: upload}`), which answers on the
+  same address (`GET /status`, `mode: safeboot`); Home Assistant POSTs the
+  image to its `/upload` with the API token, follows its status and waits
+  for the hub to come back on the new firmware (the hub is away some
+  30-90 s). An image that never confirms itself makes the updater put the
+  last good release back.
+
+Hubs without the API (the S3 with the 0.4.x tables) get no entity.
 
 NCP: a hub with the NCP updater (`ncp/*`, maintenance feature
 `ncp_update`: the Dongle Max's MG24 through its Gecko bootloader,
-docs/dongle-max.md "Replacing the MG24 firmware") gets an `update` entity
-for the radio's firmware (`network/info` `ncp.fw`: SONOFF's EmberZNet or
-the zigbee-rs ZRHP NCP). A newer zigbee-rs NCP (`ncp-v*` releases of
-faronov/zigbee-rs) is offered only while the radio runs the zigbee-rs NCP,
-with the release's Dongle-M application GBL (`gecko_images`; never its NV
-clear); any GBL can be installed with the service
+docs/dongle-max.md "Replacing the MG24 firmware"; the Thread BR board's H2
+through its ROM loader) gets an `update` entity for the radio's firmware
+(`network/info` `ncp.fw`: SONOFF's EmberZNet or the zigbee-rs ZRHP NCP). A
+newer zigbee-rs NCP (`ncp-v*` releases of faronov/zigbee-rs) is offered only
+while the radio runs the zigbee-rs NCP, with the release's Dongle-M
+application GBL (`gecko_images`; never its NV clear) or the Thread BR H2's
+app image (`boards[]` `thread-br-h2-ncp`); any image can be installed with
+the service
 `zigbee_rs_hub.ncp_update`. Both take a fresh
 backup first (backup.py), and the hub keeps its own copy of the network
 before it flashes, carries it over and restores it afterwards.
@@ -40,6 +52,7 @@ import logging
 import re
 import time
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 import aiohttp
 from awesomeversion import AwesomeVersion, AwesomeVersionException
@@ -50,7 +63,7 @@ from homeassistant.components.update import (
     UpdateEntity,
     UpdateEntityFeature,
 )
-from homeassistant.const import EntityCategory
+from homeassistant.const import CONF_TOKEN, EntityCategory
 from homeassistant.core import (
     HomeAssistant,
     ServiceCall,
@@ -101,6 +114,11 @@ END_TIMEOUT = 120.0
 # A reboot: the connection drops, then the hub is back.
 REBOOT_DOWN = 60.0
 REBOOT_UP = 300.0
+# The safeboot layout's updater: it answers within this long after the
+# hub's reboot; it writes an upload (2.9 MB) in well under this long.
+UPDATER_UP = 150.0
+UPDATER_UPLOAD_TIMEOUT = aiohttp.ClientTimeout(total=600)
+UPDATER_POLL = 2.0
 # The MG24 flash: the hub's backup, up to 3 XMODEM uploads, its restart.
 FLASH_POLL = 2.0
 FLASH_TIMEOUT = 1200.0
@@ -151,9 +169,26 @@ def _features(board: dict[str, Any]) -> set[str]:
 
 
 def pick_hub_board(
-    manifest: dict[str, Any], family: str | None, devtools: bool, psram: str | None
+    manifest: dict[str, Any],
+    family: str | None,
+    devtools: bool,
+    psram: str | None,
+    board_id: str | None = None,
 ) -> dict[str, Any] | None:
-    """The manifest's board entry of this hub's image, or `None` when not exactly one."""
+    """The manifest's board entry of this hub's image, or `None` when not exactly one.
+
+    `board_id` (`firmware/status` `board`, e.g. `thread-br-s3-hub-4mb-opi`)
+    names it; without it the image family, edition and PSRAM variant pick it.
+    """
+    if board_id:
+        boards = [
+            b
+            for b in manifest.get("boards") or []
+            if isinstance(b, dict)
+            and b.get("id") == board_id
+            and isinstance((b.get("files") or {}).get("app"), dict)
+        ]
+        return boards[0] if len(boards) == 1 else None
     if not family:
         return None
     boards = [
@@ -172,6 +207,35 @@ def pick_hub_board(
 # The Dongle-M's MG24 in a zigbee-rs NCP release (`gecko_images[].id`).
 NCP_BOARD_IDS = frozenset({"sonoff-dongle-m-mg24-ncp"})
 NCP_CHIP_FAMILY = "EFR32MG24"
+# The Thread BR board's H2 (`ncp/update/status` `chip`) in a release's `boards[]`.
+H2_CHIP = "ESP32-H2"
+H2_BOARD_ID = "thread-br-h2-ncp"
+
+
+def pick_h2_image(manifest: dict[str, Any]) -> dict[str, Any] | None:
+    """The Thread BR board's H2 app image in a zigbee-rs NCP release manifest.
+
+    From `boards[]`: `thread-br-h2-ncp`, its `files.app` (the hub writes the
+    app slot through the H2's ROM loader); `None` unless exactly one.
+    """
+    found = []
+    for b in manifest.get("boards") or []:
+        if not isinstance(b, dict) or b.get("id") != H2_BOARD_ID:
+            continue
+        f = (b.get("files") or {}).get("app") if isinstance(b.get("files"), dict) else None
+        if not isinstance(f, dict) or not isinstance(f.get("name"), str):
+            continue
+        version = b.get("app_version")
+        found.append(
+            {
+                "name": f["name"],
+                "size": f.get("size"),
+                "sha256": f.get("sha256"),
+                "board": H2_BOARD_ID,
+                "version": version if isinstance(version, str) and version else None,
+            }
+        )
+    return found[0] if len(found) == 1 else None
 
 
 def pick_ncp_image(manifest: dict[str, Any]) -> dict[str, Any] | None:
@@ -401,6 +465,83 @@ async def wait_until_back(hub: ZigbeeRsHub, client: Any) -> None:
         await _until(hub, lambda: hub.client is not client and hub.connected, REBOOT_UP)
     except TimeoutError as err:
         raise HomeAssistantError(f"the hub did not come back within {REBOOT_UP:.0f} s") from err
+
+
+def updater_url(hub: ZigbeeRsHub, path: str) -> str:
+    """`path` at the root of the hub's HTTP address (the safeboot updater serves the same one)."""
+    u = urlsplit(hub.url)
+    return f"{'https' if u.scheme == 'wss' else 'http'}://{u.netloc}{path}"
+
+
+async def updater_status(session: aiohttp.ClientSession, hub: ZigbeeRsHub) -> dict[str, Any] | None:
+    """The safeboot updater's `GET /status`, or `None` (the hub itself, or nothing, answers)."""
+    try:
+        async with session.get(
+            updater_url(hub, "/status"), timeout=aiohttp.ClientTimeout(total=5)
+        ) as resp:
+            if resp.status != 200:
+                return None
+            data = await resp.json(content_type=None)
+    except (aiohttp.ClientError, TimeoutError, ValueError):
+        return None
+    return data if isinstance(data, dict) and data.get("mode") == "safeboot" else None
+
+
+async def async_install_via_updater(
+    hub: ZigbeeRsHub, data: bytes, progress: Callable[[float], None]
+) -> None:
+    """Install `data` through the hub's updater (the safeboot layout, docs/safeboot.md).
+
+    The hub reboots into its updater (`firmware/safeboot`), which takes the
+    image on `POST /upload` (the API token), checks and selects it and boots
+    the hub on trial; then the hub is waited for on a new connection.
+    `progress`: the upload, 0 to 1.
+    """
+    session = async_get_clientsession(hub.hass)
+    client = hub.client
+    await hub.async_request("firmware/safeboot", **{"for": "upload"})
+    try:
+        async with asyncio.timeout(UPDATER_UP):
+            while True:
+                state = await updater_status(session, hub)
+                if state is not None:
+                    break
+                await asyncio.sleep(UPDATER_POLL)
+    except TimeoutError as err:
+        raise HomeAssistantError(
+            f"the hub's updater did not answer on {updater_url(hub, '/status')} within "
+            f"{UPDATER_UP:.0f} s (it waits there for 10 minutes, then boots the hub again)"
+        ) from err
+    _LOGGER.info(
+        "The updater of %s (%s) takes the image", hub.url, state.get("safeboot") or "safeboot"
+    )
+    sha = hashlib.sha256(data).hexdigest()
+
+    async def body() -> Any:
+        step = 16 * 1024
+        for at in range(0, len(data), step):
+            yield data[at : at + step]
+            progress(min(at + step, len(data)) / len(data))
+
+    try:
+        async with session.post(
+            updater_url(hub, "/upload"),
+            data=body(),
+            headers={
+                "Authorization": f"Bearer {hub.entry.data[CONF_TOKEN]}",
+                "Content-Length": str(len(data)),
+                "Content-Type": "application/octet-stream",
+                "X-Image-Sha256": sha,
+            },
+            timeout=UPDATER_UPLOAD_TIMEOUT,
+        ) as resp:
+            text = await resp.text()
+            if resp.status != 200:
+                raise HomeAssistantError(f"the updater refused the image ({resp.status}): {text}")
+    except (aiohttp.ClientError, TimeoutError) as err:
+        raise HomeAssistantError(f"upload to the hub's updater failed: {err}") from err
+    progress(1.0)
+    await wait_until_back(hub, client)
 
 
 async def async_ncp_flash(
@@ -719,11 +860,20 @@ class HubFirmwareUpdate(_FirmwareEntity):
             family,
             self.hub.info.get("edition") == "devtools",
             build.get("psram") or None,
+            self._status.get("board") if self._status.get("method") == "safeboot" else None,
         )
         if board is None:
             self._note = f"{rel.tag} has no single image for this hub ({family or 'unknown image'})"
             return
         self._image = board["files"]["app"]
+
+    async def _download(self, rel: Release, image: dict[str, Any]) -> bytes:
+        data = await self.releases.fetch(rel, image["name"], HUB_IMAGE_MAX, image.get("sha256"))
+        if isinstance(image.get("size"), int) and len(data) != image["size"]:
+            raise HomeAssistantError(
+                f"{image['name']}: {len(data)} B, the manifest says {image['size']}"
+            )
+        return data
 
     async def async_install(self, version: str | None, backup: bool, **kwargs: Any) -> None:
         """Download, check, upload, select and reboot into the release's image."""
@@ -737,6 +887,23 @@ class HubFirmwareUpdate(_FirmwareEntity):
         hub = self.hub
         status = await hub.async_request("firmware/status")
         status = status if isinstance(status, dict) else {}
+        if status.get("method") == "safeboot":
+            if backup:
+                await hub.backups.async_backup("before_hub_update")
+            data = await self._download(rel, image)
+            self._begin_install()
+            try:
+                await async_install_via_updater(hub, data, self._progress)
+                installed = hub_version(hub.info.get("name"))
+                if installed != rel.version:
+                    raise HomeAssistantError(
+                        f"the hub came back with {installed}, not {rel.version}"
+                    )
+            finally:
+                self._attr_in_progress = False
+                self._attr_update_percentage = None
+                self._apply()
+            return
         if status.get("state") == "uploading":
             if await _upload_advances(hub, status):
                 raise HomeAssistantError("another firmware upload to the hub is running (web UI?)")
@@ -752,11 +919,7 @@ class HubFirmwareUpdate(_FirmwareEntity):
             raise HomeAssistantError(REPLACE_STOCK_MESSAGE)
         if backup:
             await hub.backups.async_backup("before_hub_update")
-        data = await self.releases.fetch(rel, image["name"], HUB_IMAGE_MAX, image.get("sha256"))
-        if isinstance(image.get("size"), int) and len(data) != image["size"]:
-            raise HomeAssistantError(
-                f"{image['name']}: {len(data)} B, the manifest says {image['size']}"
-            )
+        data = await self._download(rel, image)
         self._begin_install()
         try:
             try:
@@ -823,7 +986,7 @@ class NcpFirmwareUpdate(_FirmwareEntity):
 
     @property
     def _offered(self) -> str | None:
-        """The version of the release's Dongle-M image."""
+        """The version of the release's image for this radio."""
         if self._release is None or self._image is None:
             return None
         return self._image.get("version") or self._release.version
@@ -849,8 +1012,8 @@ class NcpFirmwareUpdate(_FirmwareEntity):
         if summary is None and rel is not None:
             if self._image is None:
                 summary = (
-                    f"{rel.tag} has no zigbee-rs NCP image for the Dongle-M's MG24: install "
-                    "a GBL with the zigbee_rs_hub.ncp_update action"
+                    f"{rel.tag} has no zigbee-rs NCP image for this radio: install "
+                    "an image with the zigbee_rs_hub.ncp_update action"
                 )
             elif not self._runs_zrhp:
                 summary = (
@@ -869,13 +1032,15 @@ class NcpFirmwareUpdate(_FirmwareEntity):
             status = None
         backend = (status or {}).get("backend") if isinstance(status, dict) else None
         self._backend = backend.get("running") if isinstance(backend, dict) else None
+        chip = status.get("chip") if isinstance(status, dict) else None
         rel = await self.releases.latest(force)
         self._release = rel
         self._image = None
         if rel is None:
             self._note = f"No {NCP_TAG_PREFIX}* release of {NCP_REPOSITORY}"
             return
-        self._image = pick_ncp_image(await self.releases.manifest(rel))
+        manifest = await self.releases.manifest(rel)
+        self._image = pick_h2_image(manifest) if chip == H2_CHIP else pick_ncp_image(manifest)
 
     async def async_install(self, version: str | None, backup: bool, **kwargs: Any) -> None:
         """Download and check the release's GBL; the hub flashes it."""
