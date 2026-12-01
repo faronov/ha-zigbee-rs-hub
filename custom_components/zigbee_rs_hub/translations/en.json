@@ -50,7 +50,7 @@
       "invalid_auth": "Invalid authentication",
       "unknown": "Unexpected error",
       "invalid_discovery_info": "The add-on announced its hub without an address or a token.",
-      "not_ready": "The add-on's hub has no radio up yet: it is offered again when the add-on or Home Assistant starts next."
+      "not_ready": "The add-on's hub has not reported its coordinator: its radio is not up (see the add-on's log). Home Assistant offers the hub again when it starts next."
     }
   },
   "options": {

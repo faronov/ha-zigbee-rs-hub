@@ -41,9 +41,11 @@ the hub firmware each version needs.
   `zigbee_rs_hub`); the integration offers it under Discovered and adds it
   with a confirmation, taking the address, port and token from the add-on.
   A hub already set up takes the add-on's address and token. A hub whose
-  radio is not up yet (no coordinator IEEE) adds no entry: an entry for its
-  address is that hub, otherwise the discovery comes again at the add-on's
-  or Home Assistant's next start (no duplicate entry keyed by the address).
+  radio is coming up (no coordinator IEEE yet) is asked again for up to
+  25 s (the add-on announces it once its radio is up); still without one it
+  adds no entry: an entry for its address is that hub and takes the
+  add-on's port, path and token, otherwise the discovery comes again at
+  Home Assistant's next start (no duplicate entry keyed by the address).
 
 ## 0.9.0 (2026-11-29)
 

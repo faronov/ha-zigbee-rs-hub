@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 import logging
+import time
 from typing import Any
 
 import voluptuous as vol
@@ -48,6 +50,11 @@ from .hub import async_fetch_info
 
 _LOGGER = logging.getLogger(__name__)
 
+# How long the hub of a discovered add-on is asked for its coordinator's
+# IEEE address (the unique ID; known once its radio is up), and how often.
+DISCOVERY_READY_WAIT = 25.0
+DISCOVERY_READY_POLL = 2.5
+
 
 def _schema(defaults: Mapping[str, Any], with_token: bool = True) -> vol.Schema:
     fields: dict[Any, Any] = {
@@ -91,9 +98,32 @@ class ZigbeeRsHubConfigFlow(ConfigFlow, domain=DOMAIN):
         finally:
             await client.close()
 
-    async def _try(self, data: Mapping[str, Any], errors: dict[str, str]) -> dict[str, Any] | None:
+    async def _probe_ready(self, data: Mapping[str, Any]) -> dict[str, Any]:
+        """`_probe`, asking again while the hub has no coordinator IEEE.
+
+        For `DISCOVERY_READY_WAIT`: the add-on's radio may be coming up.
+        """
+        client = HubClient(
+            async_get_clientsession(self.hass),
+            hub_url(data[CONF_HOST], data[CONF_PORT], data.get(CONF_PATH, DEFAULT_PATH)),
+            data[CONF_TOKEN],
+        )
+        await client.connect()
         try:
-            return await self._probe(data)
+            until = time.monotonic() + DISCOVERY_READY_WAIT
+            while True:
+                info = await async_fetch_info(client)
+                if info.get("coordinator_ieee") or time.monotonic() >= until:
+                    return info
+                await asyncio.sleep(DISCOVERY_READY_POLL)
+        finally:
+            await client.close()
+
+    async def _try(
+        self, data: Mapping[str, Any], errors: dict[str, str], *, ready: bool = False
+    ) -> dict[str, Any] | None:
+        try:
+            return await (self._probe_ready(data) if ready else self._probe(data))
         except InvalidAuth:
             errors["base"] = "invalid_auth"
         except CannotConnect:
@@ -140,27 +170,36 @@ class ZigbeeRsHubConfigFlow(ConfigFlow, domain=DOMAIN):
         except (KeyError, TypeError, ValueError):
             return self.async_abort(reason="invalid_discovery_info")
         errors: dict[str, str] = {}
-        info = await self._try(data, errors)
+        info = await self._try(data, errors, ready=True)
         if info is None:
             return self.async_abort(reason=errors["base"])
         ieee = info.get("coordinator_ieee")
+        if ieee:
+            await self.async_set_unique_id(ieee)
+            # The add-on's address and token win over what an entry kept.
+            self._abort_if_unique_id_configured(
+                updates={k: data[k] for k in (CONF_HOST, CONF_PORT, CONF_TOKEN, CONF_PATH)}
+            )
+        # An entry for the add-on's address is this hub: one added by hand
+        # before the hub knew its IEEE (unique ID `host:port`), or, while
+        # the hub does not know it (its radio is not up), any. It takes the
+        # add-on's port, path and token (reloaded as by a unique ID match).
+        for entry in self._async_current_entries(include_ignore=False):
+            if entry.data.get(CONF_HOST) == data[CONF_HOST]:
+                changed = self.hass.config_entries.async_update_entry(
+                    entry, data={**entry.data, **data}
+                )
+                if changed and entry.state in (
+                    ConfigEntryState.LOADED,
+                    ConfigEntryState.SETUP_RETRY,
+                ):
+                    self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                return self.async_abort(reason="already_configured")
         if not ieee:
-            # The hub's radio is not up yet (the add-on started with Home
-            # Assistant): without the coordinator's IEEE there is no unique
-            # ID to match an entry by, and a `host:port` one would duplicate
-            # an entry. An entry for this address is this hub; otherwise no
-            # entry until the IEEE is known (the discovery comes again when
-            # the add-on or Home Assistant starts next).
-            self._async_abort_entries_match({CONF_HOST: data[CONF_HOST]})
+            # Without the coordinator's IEEE there is no unique ID, and a
+            # `host:port` one would duplicate an entry once it is known: no
+            # entry (the discovery comes again when Home Assistant starts).
             return self.async_abort(reason="not_ready")
-        await self.async_set_unique_id(ieee)
-        # The add-on's address and token win over what an entry kept.
-        self._abort_if_unique_id_configured(
-            updates={k: data[k] for k in (CONF_HOST, CONF_PORT, CONF_TOKEN, CONF_PATH)}
-        )
-        # An entry added by hand before the hub knew its IEEE (unique ID
-        # `host:port`) is this hub too.
-        self._async_abort_entries_match({CONF_HOST: data[CONF_HOST], CONF_PORT: data[CONF_PORT]})
         self._discovered = data
         self._addon = discovery_info.name
         self.context["title_placeholders"] = {"name": discovery_info.name}
