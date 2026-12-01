@@ -351,8 +351,9 @@ has, and the integration maps them 1:1 onto HA platforms.
 - **Repairs** (*Settings → System → Repairs*), removed again when resolved:
   the hub crashed: with crash reports (hub API 1.7) one issue per crash the
   hub kept and nobody has seen yet, **zigbee-rs hub … crashed (version,
-  time)**, with the hub's report (firmware, reason, backtrace, how to decode
-  it); its fix flow saves the report and the core dump to
+  time)**, with its report (firmware, reason, backtrace, how to decode it;
+  written from the hub's record as the hub's web UI writes it); its fix
+  flow saves the report with the log before the crash and the core dump to
   `/config/zigbee_rs_hub/crash/` with a download link for the core dump
   (administrators), offers **Report on GitHub** (a prefilled new issue in
   faronov/zigbee-rs-hub that you open and send yourself: Home Assistant

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
@@ -174,13 +175,17 @@ class CrashReportFlow(RepairsFlow):
         )
 
     async def async_step_save(self, user_input: dict[str, str] | None = None) -> RepairsFlowResult:
-        """The report and the core dump into /config (and a download link); back to the menu."""
+        """The report and the core dump into /config (and a download link); back to the menu.
+
+        The result: `save` (with the core dump and its link), `save_report`
+        (the hub has no dump of this crash) or `save_failed`.
+        """
         if user_input is not None:
             return await self.async_step_init()
         placeholders = self._placeholders()
         errors: dict[str, str] = {}
         hub = _hub(self.hass, self._data.get("entry_id"))
-        placeholders.update(report_file="-", coredump_file="-", download="-")
+        step = "save_failed"
         if hub is None or not hub.connected:
             errors["base"] = "not_connected"
         else:
@@ -191,16 +196,30 @@ class CrashReportFlow(RepairsFlow):
                 placeholders["error"] = str(err)
             else:
                 placeholders["report_file"] = saved["report"] or "-"
+                step = "save_report"
                 if saved["coredump"]:
+                    step = "save"
                     placeholders["coredump_file"] = saved["coredump"]
                     path = COREDUMP_URL.format(entry_id=hub.entry.entry_id, record=self._record)
                     placeholders["download"] = async_sign_path(self.hass, path, DOWNLOAD_LINK_VALID)
         return self.async_show_form(
-            step_id="save",
+            step_id=step,
             data_schema=vol.Schema({}),
             errors=errors,
             description_placeholders=placeholders,
         )
+
+    async def async_step_save_report(
+        self, user_input: dict[str, str] | None = None
+    ) -> RepairsFlowResult:
+        """Saved without a core dump: back to the menu."""
+        return await self.async_step_init()
+
+    async def async_step_save_failed(
+        self, user_input: dict[str, str] | None = None
+    ) -> RepairsFlowResult:
+        """Not saved: back to the menu."""
+        return await self.async_step_init()
 
     async def async_step_github(
         self, user_input: dict[str, str] | None = None
@@ -212,6 +231,10 @@ class CrashReportFlow(RepairsFlow):
         errors: dict[str, str] = {}
         hub = _hub(self.hass, self._data.get("entry_id"))
         record = hub.crashes.records.get(self._record) if hub is not None else None
+        if hub is not None and hub.connected:
+            # With its log lines, when the hub answers.
+            with contextlib.suppress(HomeAssistantError):
+                record = await hub.crashes.async_record(self._record)
         if record is None:
             errors["base"] = "not_connected"
             placeholders["url"] = "-"

@@ -570,7 +570,17 @@
           },
           "save": {
             "title": "Saved",
-            "description": "Report: `{report_file}`\nCore dump: `{coredump_file}`\nDownload the core dump (valid for an hour): {download}\n\nDecode it with the ELF of firmware {version} from its GitHub release (the report says how).",
+            "description": "Report: `{report_file}`\nCore dump: `{coredump_file}`\n\n[Download the core dump]({download}) (the link is valid for an hour).\n\nDecode it with the ELF of firmware {version} (the report says where to find it).",
+            "submit": "Back"
+          },
+          "save_report": {
+            "title": "Saved",
+            "description": "Report: `{report_file}`\n\nThe hub's flash holds no core dump of this crash (only the Thread Border Router board's S3 writes one, and the next crash replaces it).",
+            "submit": "Back"
+          },
+          "save_failed": {
+            "title": "Not saved",
+            "description": "The report of crash {record} was not saved.",
             "submit": "Back"
           },
           "github": {

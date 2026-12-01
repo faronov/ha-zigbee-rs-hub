@@ -12,16 +12,19 @@ the hub firmware each version needs.
 
 - **Crash reports** (hub API 1.7): every crash the hub kept and nobody has
   seen yet is a repair issue, **zigbee-rs hub … crashed (version, time)**,
-  with the hub's report: the firmware that crashed (version, commit, ELF
-  SHA-256), when, the reason, the task and a backtrace, and how to decode
-  them with the release's ELF. Its fix flow:
-  - **Save the report and the core dump**: to
+  with its report, written from the hub's record as the hub's web UI
+  writes it: the firmware that crashed (version, commit, ELF SHA-256),
+  when, the reason, the task and a backtrace, and how to decode them (with
+  the release's ELF archive for a release build). Its fix flow:
+  - **Save the report and the core dump**: the report with the log before
+    the crash (read per record) to
     `/config/zigbee_rs_hub/crash/<hub>-crash-<n>.md` and, on the Thread BR
     board's S3, `…-coredump.elf`, with a download link for the core dump
-    (administrators, valid for an hour);
+    (administrators, valid for an hour; the dump is read whole first, so
+    a hub that fails mid-read gives an error, not a truncated file);
   - **Report on GitHub**: a link to a new issue in faronov/zigbee-rs-hub
-    with the report filled in, which you open and send yourself (Home
-    Assistant uploads nothing);
+    with the report and its log filled in, which you open and send
+    yourself (Home Assistant uploads nothing);
   - **Mark as seen**: the hub keeps the report (its web UI shows it), the
     issue goes. A report seen or cleared in the hub's web UI ends its issue
     too.

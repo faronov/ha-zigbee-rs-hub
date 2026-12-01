@@ -570,7 +570,17 @@
           },
           "save": {
             "title": "Сохранено",
-            "description": "Отчёт: `{report_file}`\nДамп ядра: `{coredump_file}`\nСкачать дамп ядра (ссылка действует час): {download}\n\nРасшифруйте его с ELF прошивки {version} из её релиза на GitHub (как — сказано в отчёте).",
+            "description": "Отчёт: `{report_file}`\nДамп ядра: `{coredump_file}`\n\n[Скачать дамп ядра]({download}) (ссылка действует час).\n\nРасшифруйте его с ELF прошивки {version} (где его взять — сказано в отчёте).",
+            "submit": "Назад"
+          },
+          "save_report": {
+            "title": "Сохранено",
+            "description": "Отчёт: `{report_file}`\n\nВо флеш-памяти хаба нет дампа ядра этого сбоя (его пишет только S3 платы Thread Border Router, и следующий сбой его заменяет).",
+            "submit": "Назад"
+          },
+          "save_failed": {
+            "title": "Не сохранено",
+            "description": "Отчёт о сбое {record} не сохранён.",
             "submit": "Назад"
           },
           "github": {
