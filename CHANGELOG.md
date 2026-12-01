@@ -10,6 +10,14 @@ the hub firmware each version needs.
 
 ## 0.10.0 (unreleased)
 
+- **Install codes** (hub API 1.9): the service `zigbee_rs_hub.add_install_code`
+  gives the hub a device's install code, or the text of its QR code
+  (`Z:<ieee>$I:<code>…`, Aqara, Hue, Bosch, `<ieee>,<code>`), and opens
+  the network for joining (optionally to devices with an install code
+  only), so that devices that join only with their install code (Bosch,
+  Schneider/Wiser, Danfoss, Legrand …) pair. The hub checks the code (its
+  CRC) and says what is wrong; hubs on an EmberZNet or Z-Stack radio take
+  codes, the zigbee-rs NCP not yet.
 - **Crash reports** (hub API 1.7): every crash the hub kept and nobody has
   seen yet is a repair issue, **zigbee-rs hub … crashed (version, time)**,
   with its report, written from the hub's record as the hub's web UI
