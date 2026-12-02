@@ -91,7 +91,7 @@ async def test_backup_now_keeps_a_private_file(
     assert dt_util.parse_datetime(st.state) is not None
     assert st.attributes["file"] == saved["file"]
     assert st.attributes["reason"] == "manual"
-    assert st.attributes["extended_pan_id"] == "744dbdfffe641ece"
+    assert st.attributes["extended_pan_id"] == "f0e1d2c3b4a59687"
     assert st.attributes["backups"] == [saved["file"]]
     assert st.attributes["last_error"] is None
 

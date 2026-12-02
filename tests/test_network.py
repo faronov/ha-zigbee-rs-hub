@@ -30,8 +30,8 @@ async def test_network_entities(
     assert "network" in fake_hub.calls("subscribe")[0]["topics"]
     net = hass.states.get(hub_eid(hass, setup_entry, "sensor", "network_state"))
     assert net.state == "up"
-    assert net.attributes["pan_id"] == "0x1C06"
-    assert net.attributes["extended_pan_id"] == "744dbdfffe641ece"
+    assert net.attributes["pan_id"] == "0x2B3C"
+    assert net.attributes["extended_pan_id"] == "f0e1d2c3b4a59687"
     assert hass.states.get(hub_eid(hass, setup_entry, "sensor", "channel")).state == "17"
     assert (
         hass.states.get(hub_eid(hass, setup_entry, "binary_sensor", "permit_join_open")).state
