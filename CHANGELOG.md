@@ -8,7 +8,10 @@ with the hub firmware, from `integrations/home-assistant` of
 history is kept in this repository). The README's compatibility table lists
 the hub firmware each version needs.
 
-## 0.10.0 (unreleased)
+## 0.10.0 (2026-12-03)
+
+For hub 0.5.0 (API 1.10); older hubs keep working without what they lack.
+
 
 - **The hub's storage** (hub API 1.10): repair issues when the hub's
   storage is **almost full** (from 80 %, a warning, with how much of it the
