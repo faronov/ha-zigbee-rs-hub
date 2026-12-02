@@ -19,6 +19,10 @@ permit_join:
       selector:
         device:
           integration: zigbee_rs_hub
+    confirm_unsaved:
+      default: false
+      selector:
+        boolean:
 reinterview_device:
   fields:
     device_id:

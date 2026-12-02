@@ -36,7 +36,9 @@ the last catalog update failed (fix: retry); a device removal that waits
 for a sleeping device or failed (API 1.6, from the device record's
 `removal` fields, the `device_removal` event and the answers to Home
 Assistant's own `devices/remove`; fix: force the removal, or keep the
-device). They go when the condition does.
+device); the hub's storage almost full, full (new devices are not saved)
+or not opened (the hub runs from RAM; API 1.10: `hub/system` `store` at
+every connection, the `store` event). They go when the condition does.
 """
 
 from __future__ import annotations
@@ -99,6 +101,17 @@ ISSUE_DEVICE_OFFLINE = "device_offline"
 ISSUE_DEVICE_LEFT = "device_left"
 ISSUE_REMOVAL_PENDING = "removal_pending"
 ISSUE_REMOVAL_FAILED = "removal_failed"
+ISSUE_STORE_ALMOST_FULL = "store_almost_full"
+ISSUE_STORE_FULL = "store_full"
+ISSUE_STORE_UNAVAILABLE = "store_unavailable"
+# The host store's `state` (`hub/system` `store`, the `store` event) → its
+# issue; `ok` has none. One issue per state: an ignored `almost_full` does
+# not hide `full`.
+_STORE_ISSUES = {
+    "almost_full": (ISSUE_STORE_ALMOST_FULL, ir.IssueSeverity.WARNING),
+    "full": (ISSUE_STORE_FULL, ir.IssueSeverity.ERROR),
+    "unavailable": (ISSUE_STORE_UNAVAILABLE, ir.IssueSeverity.ERROR),
+}
 _DEVICE_ISSUES = (
     ISSUE_DEFINITION_REFUSED,
     ISSUE_INTERVIEW_PARTIAL,
@@ -158,6 +171,13 @@ def _hours(delta: timedelta) -> str:
 
 def _local(when: datetime | None) -> str:
     return dt_util.as_local(when).strftime("%Y-%m-%d %H:%M") if when else "-"
+
+
+def _kib(n: Any) -> str:
+    """Bytes as KiB, `?` when the hub does not tell."""
+    if isinstance(n, (int, float)) and not isinstance(n, bool):
+        return f"{round(n / 1024)} KiB"
+    return "?"
 
 
 def _model(record: dict[str, Any]) -> str:
@@ -245,6 +265,9 @@ class HubMonitor:
         self._asked: set[str] = set()
         # The last hub/system answer.
         self.system: dict[str, Any] | None = None
+        # The host store's facts: `hub/system` `store`, its `state` (and
+        # `error`) from the last `store` event (API 1.10).
+        self.store: dict[str, Any] | None = None
 
     @property
     def _entry_id(self) -> str:
@@ -278,7 +301,7 @@ class HubMonitor:
         self._issues.clear()
 
     async def async_connected(self) -> None:
-        """A (re)connection: the hub's last reset reason (`hub/system`)."""
+        """A (re)connection: the hub's last reset reason and its storage (`hub/system`)."""
         try:
             system = await self.hub.async_request("hub/system")
         except HomeAssistantError as err:
@@ -286,6 +309,7 @@ class HubMonitor:
             return
         if isinstance(system, dict):
             self.system = system
+            self._check_store(system.get("store"))
             if crash.supported(system):
                 # The crash records' issues replace the reset reason's.
                 ir.async_delete_issue(self.hass, DOMAIN, issue_id(ISSUE_HUB_CRASH, self._entry_id))
@@ -320,6 +344,8 @@ class HubMonitor:
             self.hub.entry.async_create_background_task(
                 self.hass, self.hub.crashes.async_refresh(), f"{DOMAIN} hub/crash"
             )
+        elif topic == "store":
+            self._store_changed(event)
 
     @callback
     def _snapshot(self) -> None:
@@ -803,6 +829,59 @@ class HubMonitor:
     def removal_deadline(self, deadline: Any) -> str:
         """A removal's deadline (hub time) as local time."""
         return _local(self.hub.hub_time(deadline))
+
+    # The hub's storage (API 1.10).
+
+    @callback
+    def _check_store(self, store: Any) -> None:
+        """The host store's issue: `almost_full`, `full` or `unavailable`; none for `ok`."""
+        self.store = store if isinstance(store, dict) else None
+        wanted = _STORE_ISSUES.get(str((self.store or {}).get("state")))
+        for kind, _severity in _STORE_ISSUES.values():
+            if wanted is None or kind != wanted[0]:
+                self._delete(issue_id(kind, self._entry_id))
+        if wanted is None or self.store is None:
+            return
+        kind, severity = wanted
+        fill = self.store.get("fill_pct")
+        refused = self.store.get("refused")
+        self._create(
+            kind,
+            None,
+            {
+                "fill_pct": str(fill) if isinstance(fill, (int, float)) else "?",
+                "used": _kib(self.store.get("used_bytes")),
+                "capacity": _kib(self.store.get("capacity_bytes")),
+                "refused": str(refused) if isinstance(refused, int) else "0",
+                "error": str(self.store.get("error") or "unknown error"),
+            },
+            severity=severity,
+        )
+
+    @callback
+    def _store_changed(self, event: dict[str, Any]) -> None:
+        """A `store` event: its state's issue at once, the bytes from `hub/system` after."""
+        store = {**(self.store or {}), **{k: v for k, v in event.items() if k != "topic"}}
+        if "error" not in event:
+            store.pop("error", None)
+        self._check_store(store)
+        self.hub.entry.async_create_background_task(
+            self.hass, self._refresh_store(), f"{DOMAIN} hub/system store"
+        )
+
+    async def _refresh_store(self) -> None:
+        try:
+            system = await self.hub.async_request("hub/system")
+        except HomeAssistantError as err:
+            _LOGGER.debug("hub/system failed: %s", err)
+            return
+        if not isinstance(system, dict) or not isinstance(system.get("store"), dict):
+            return
+        self.system = system
+        # The last event's state stays: `hub/system`'s has no hysteresis (it
+        # says `ok` again below 80 %, the event below 75 %).
+        state = (self.store or {}).get("state", system["store"].get("state"))
+        self._check_store({**system["store"], "state": state})
 
     @callback
     def _check_crash(self, system: dict[str, Any]) -> None:

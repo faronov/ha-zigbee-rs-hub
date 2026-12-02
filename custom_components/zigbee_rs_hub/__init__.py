@@ -34,6 +34,7 @@ from .const import (
     ATTR_BASE_URL,
     ATTR_CANCEL,
     ATTR_CONFIG_ENTRY_ID,
+    ATTR_CONFIRM_UNSAVED,
     ATTR_DURATION,
     ATTR_FORCE,
     ATTR_INCLUDE_GP,
@@ -69,6 +70,7 @@ PERMIT_JOIN_SCHEMA = vol.Schema(
         ),
         vol.Optional(ATTR_INCLUDE_GP, default=False): cv.boolean,
         vol.Optional(ATTR_DEVICE_ID): cv.string,
+        vol.Optional(ATTR_CONFIRM_UNSAVED, default=False): cv.boolean,
     }
 )
 DEVICE_SCHEMA = vol.Schema({vol.Required(ATTR_DEVICE_ID): cv.string})
@@ -160,7 +162,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_hub")
         for hub in hubs:
             await hub.async_permit_join(
-                call.data[ATTR_DURATION], call.data[ATTR_INCLUDE_GP], target
+                call.data[ATTR_DURATION],
+                call.data[ATTR_INCLUDE_GP],
+                target,
+                confirm_unsaved=call.data[ATTR_CONFIRM_UNSAVED],
             )
 
     async def device_request(call: ServiceCall, req_type: str) -> None:

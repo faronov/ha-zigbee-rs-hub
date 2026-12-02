@@ -28,6 +28,8 @@ async def async_get_config_entry_diagnostics(
             "seq": hub.seq,
             "hello": hub.client.hello if hub.client else None,
             "info": hub.info,
+            # `hub/system` `store` (API 1.10), its state from the last `store` event.
+            "store": hub.monitor.store,
             "devices": list(hub.devices.values()),
             "entities": list(hub.entities.values()),
             "states": list(hub.states.values()),
