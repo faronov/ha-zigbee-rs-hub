@@ -385,7 +385,8 @@ has, and the integration maps them 1:1 onto HA platforms.
   for 10 minutes; a failed definitions catalog update (fix: run it again);
   a device removal that waits for a sleeping device or failed (hub 0.4.4;
   fix: force the removal, or keep the device); the hub's storage (hub API
-  1.10, `hub/system` `store` at every connection and the `store` event):
+  1.10, `hub/system` `store` at every connection and every 5 minutes, and
+  the `store` event):
   **almost full** (from 80 %, a warning), **full** (an error: new devices
   are not saved, gone after the hub restarts) or **not opened** (an error
   with the hub's reason: the hub runs from RAM, devices paired now are lost

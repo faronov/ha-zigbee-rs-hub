@@ -173,6 +173,26 @@ def _local(when: datetime | None) -> str:
     return dt_util.as_local(when).strftime("%Y-%m-%d %H:%M") if when else "-"
 
 
+def store_state(store: dict[str, Any], was: str | None) -> Any:
+    """`hub/system` `store.state` with the hub's hysteresis, as its `store` event has it.
+
+    `hub/system` says `ok` below 80 %; the event goes back to `ok` only
+    below 75 %: `ok` from 75 % up after `almost_full` or `full` is still
+    `almost_full`.
+    """
+    state = store.get("state")
+    fill = store.get("fill_pct")
+    if (
+        state == "ok"
+        and was in ("almost_full", "full")
+        and isinstance(fill, (int, float))
+        and not isinstance(fill, bool)
+        and fill >= 75
+    ):
+        return "almost_full"
+    return state
+
+
 def _kib(n: Any) -> str:
     """Bytes as KiB, `?` when the hub does not tell."""
     if isinstance(n, (int, float)) and not isinstance(n, bool):
@@ -268,6 +288,11 @@ class HubMonitor:
         # The host store's facts: `hub/system` `store`, its `state` (and
         # `error`) from the last `store` event (API 1.10).
         self.store: dict[str, Any] | None = None
+        # `store` events seen: a `hub/system` answer read while one came is
+        # older than the event's state.
+        self._store_events = 0
+        self._store_boot: Any = None
+        self._store_reading = False
 
     @property
     def _entry_id(self) -> str:
@@ -302,6 +327,7 @@ class HubMonitor:
 
     async def async_connected(self) -> None:
         """A (re)connection: the hub's last reset reason and its storage (`hub/system`)."""
+        events = self._store_events
         try:
             system = await self.hub.async_request("hub/system")
         except HomeAssistantError as err:
@@ -309,7 +335,7 @@ class HubMonitor:
             return
         if isinstance(system, dict):
             self.system = system
-            self._check_store(system.get("store"))
+            self._store_answer(system, events)
             if crash.supported(system):
                 # The crash records' issues replace the reset reason's.
                 ir.async_delete_issue(self.hass, DOMAIN, issue_id(ISSUE_HUB_CRASH, self._entry_id))
@@ -613,6 +639,13 @@ class HubMonitor:
         # The records are stale while the hub is away.
         if self.hub.connected:
             self._check_devices()
+            if self.store is not None and not self._store_reading:
+                # The hub sends no `store` event while its state holds, and
+                # `hub/system` read at a connection inside its hysteresis
+                # (from 75 % up) may have said `ok`.
+                self.hub.entry.async_create_background_task(
+                    self.hass, self._refresh_store(), f"{DOMAIN} hub/system store"
+                )
 
     @callback
     def _check_devices(self) -> None:
@@ -861,27 +894,65 @@ class HubMonitor:
     @callback
     def _store_changed(self, event: dict[str, Any]) -> None:
         """A `store` event: its state's issue at once, the bytes from `hub/system` after."""
+        self._store_events += 1
         store = {**(self.store or {}), **{k: v for k, v in event.items() if k != "topic"}}
         if "error" not in event:
             store.pop("error", None)
         self._check_store(store)
-        self.hub.entry.async_create_background_task(
-            self.hass, self._refresh_store(), f"{DOMAIN} hub/system store"
-        )
+        if not self._store_reading:
+            self.hub.entry.async_create_background_task(
+                self.hass, self._refresh_store(), f"{DOMAIN} hub/system store"
+            )
 
     async def _refresh_store(self) -> None:
+        """`hub/system` again, for its `store`."""
+        self._store_reading = True
         try:
-            system = await self.hub.async_request("hub/system")
-        except HomeAssistantError as err:
-            _LOGGER.debug("hub/system failed: %s", err)
+            # Read until no event came meanwhile: the bytes are then the
+            # newest (an event during a read keeps its own state).
+            for _ in range(3):
+                events = self._store_events
+                try:
+                    system = await self.hub.async_request("hub/system")
+                except HomeAssistantError as err:
+                    _LOGGER.debug("hub/system failed: %s", err)
+                    return
+                if not isinstance(system, dict):
+                    return
+                self.system = system
+                self._store_answer(system, events)
+                if events == self._store_events:
+                    return
+        finally:
+            self._store_reading = False
+
+    @callback
+    def _store_answer(self, system: dict[str, Any], events: int) -> None:
+        """`hub/system`'s `store`, asked for when `events` `store` events had come.
+
+        A `store` event since then is newer than the answer's state: the
+        event's state stays, the answer gives the bytes. Else the answer's
+        state counts, with the hub's hysteresis from the state before (none
+        after the hub restarted: its `boot_id` changed).
+        """
+        store = system.get("store")
+        if not isinstance(store, dict):
+            self._check_store(None)
             return
-        if not isinstance(system, dict) or not isinstance(system.get("store"), dict):
-            return
-        self.system = system
-        # The last event's state stays: `hub/system`'s has no hysteresis (it
-        # says `ok` again below 80 %, the event below 75 %).
-        state = (self.store or {}).get("state", system["store"].get("state"))
-        self._check_store({**system["store"], "state": state})
+        boot = system.get("boot_id")
+        restarted = boot is not None and self._store_boot is not None and boot != self._store_boot
+        self._store_boot = boot
+        if events != self._store_events and self.store is not None:
+            state = self.store.get("state")
+            store = {**store, "state": state}
+            if state == "unavailable":
+                store["error"] = self.store.get("error", store.get("error"))
+            else:
+                store.pop("error", None)
+        else:
+            was = None if restarted else (self.store or {}).get("state")
+            store = {**store, "state": store_state(store, was)}
+        self._check_store(store)
 
     @callback
     def _check_crash(self, system: dict[str, Any]) -> None:

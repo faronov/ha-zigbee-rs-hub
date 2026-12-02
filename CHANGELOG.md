@@ -16,7 +16,9 @@ the hub firmware each version needs.
   gone after the hub restarts) or **could not be opened** at boot (an error
   with the hub's reason: the hub runs from RAM, devices paired now are lost
   at its restart). They come from `hub/system` `store` at every connection
-  and the hub's `store` event, and go when the storage is `ok` again. While
+  and every 5 minutes, and from the hub's `store` event (newer than a
+  `hub/system` answer it crosses), with the event's hysteresis (back to
+  `ok` below 75 %), and go when the storage is `ok` again. While
   the storage is not opened the hub refuses to open joining: the Permit
   join button and the `permit_join` action fail with an error that says
   so, and the action's new **Pair without storage** (`confirm_unsaved`)

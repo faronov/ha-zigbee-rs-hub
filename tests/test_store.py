@@ -3,17 +3,24 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator
+from datetime import timedelta
 from typing import Any
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_capture_events,
+    async_fire_time_changed,
+)
 
-from custom_components.zigbee_rs_hub.const import DOMAIN
+from custom_components.zigbee_rs_hub.const import DOMAIN, REPAIR_CHECK_INTERVAL
 from custom_components.zigbee_rs_hub.diagnostics import async_get_config_entry_diagnostics
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
 
 from .fake_hub import FakeHub
 from .test_init import wait_for
@@ -46,6 +53,11 @@ class StoreHub(FakeHub):
         super().__init__()
         self.api_version = "1.10"
         self.store = store("ok", 40)
+        self.boot_id = "33977575"
+        # Set: the next `hub/system` is answered with the store as it is
+        # now, once the event is set (an answer that crosses a `store` event).
+        self.hold: asyncio.Event | None = None
+        self.held = asyncio.Event()
 
     async def _answer(self, ws, subs, req: dict[str, Any]) -> None:
         async def send(success: bool, body: dict[str, Any]) -> None:
@@ -53,7 +65,16 @@ class StoreHub(FakeHub):
 
         kind = req.get("type")
         if kind == "hub/system":
-            await send(True, {"result": {"version": "tbr-hub 0.5.0", "store": dict(self.store)}})
+            answer = {
+                "version": "tbr-hub 0.5.0",
+                "boot_id": self.boot_id,
+                "store": dict(self.store),
+            }
+            if self.hold is not None:
+                hold, self.hold = self.hold, None
+                self.held.set()
+                await hold.wait()
+            await send(True, {"result": answer})
         elif (
             kind == "network/permit_join"
             and req.get("duration_s")
@@ -154,6 +175,88 @@ async def test_store_issues_follow_hub_system_and_events(
     # The issues go with the entry's unload (found again at the next set-up).
     assert await hass.config_entries.async_unload(config_entry.entry_id)
     assert store_issues(hass, config_entry) == []
+
+
+async def periodic(hass: HomeAssistant, n: int) -> None:
+    """The `n`-th periodic repair check since the set-up."""
+    async_fire_time_changed(
+        hass, dt_util.utcnow() + n * REPAIR_CHECK_INTERVAL + timedelta(seconds=1)
+    )
+    await hass.async_block_till_done()
+
+
+async def test_store_state_without_an_event_is_read_periodically(
+    hass: HomeAssistant, fake_hub: StoreHub, config_entry: MockConfigEntry
+) -> None:
+    fake_hub.store = store("ok", 70)
+    await setup(hass, config_entry)
+    await wait_for(hass, lambda: config_entry.runtime_data.monitor.store is not None)
+
+    # Away while the fill passed 80 % and came back to 77 %: the hub keeps
+    # `almost_full` (no event at the reconnect), `hub/system` says `ok`.
+    fake_hub.store = store("ok", 77)
+    await reconnect(hass, fake_hub, config_entry)
+    await wait_for(hass, lambda: config_entry.runtime_data.monitor.store["fill_pct"] == 77)
+    assert store_issues(hass, config_entry) == []
+
+    # 85 % with no event (the hub's state did not change): the periodic
+    # check reads it.
+    fake_hub.store = store("almost_full", 85)
+    calls = len(fake_hub.calls("hub/system"))
+    await periodic(hass, 1)
+    await wait_for(hass, lambda: store_issues(hass, config_entry) == ["store_almost_full"])
+    assert len(fake_hub.calls("hub/system")) == calls + 1
+
+    # A reconnect at 77 % keeps it (the hub's hysteresis: `ok` below 75 %).
+    fake_hub.store = store("ok", 77)
+    await reconnect(hass, fake_hub, config_entry)
+    await wait_for(hass, lambda: config_entry.runtime_data.monitor.store["fill_pct"] == 77)
+    assert store_issues(hass, config_entry) == ["store_almost_full"]
+    fake_hub.store = store("ok", 74)
+    await periodic(hass, 2)
+    await wait_for(hass, lambda: store_issues(hass, config_entry) == [])
+
+    # After the hub restarted (another `boot_id`) it starts without one.
+    fake_hub.store = store("almost_full", 82)
+    await periodic(hass, 3)
+    await wait_for(hass, lambda: store_issues(hass, config_entry) == ["store_almost_full"])
+    fake_hub.store, fake_hub.boot_id = store("ok", 77), "0badf00d"
+    await reconnect(hass, fake_hub, config_entry)
+    await wait_for(hass, lambda: store_issues(hass, config_entry) == [])
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_an_older_hub_system_answer_does_not_undo_a_store_event(
+    hass: HomeAssistant, fake_hub: StoreHub, config_entry: MockConfigEntry
+) -> None:
+    fake_hub.store = store("full", 99, refused=2)
+    await setup(hass, config_entry)
+    await wait_for(hass, lambda: store_issues(hass, config_entry) == ["store_full"])
+
+    # The connection's `hub/system` answer says `full`; a `full` →
+    # `almost_full` event comes before it.
+    fake_hub.hold = asyncio.Event()
+    fake_hub.held.clear()
+    hold = fake_hub.hold
+    await reconnect(hass, fake_hub, config_entry)
+    await wait_for(hass, fake_hub.held.is_set)
+    updates = async_capture_events(hass, ir.EVENT_REPAIRS_ISSUE_REGISTRY_UPDATED)
+    fake_hub.store = store("almost_full", 85)
+    await fake_hub.push("network", {"topic": "store", "state": "almost_full", "fill_pct": 85})
+    await wait_for(hass, lambda: store_issues(hass, config_entry) == ["store_almost_full"])
+    hold.set()
+    # The event's own `hub/system` read (after the held one) gives its bytes.
+    await wait_for(
+        hass,
+        lambda: (
+            issue(hass, config_entry, "store_almost_full").translation_placeholders["used"]
+            == "85 KiB"
+        ),
+    )
+    assert store_issues(hass, config_entry) == ["store_almost_full"]
+    full = f"store_full_{config_entry.entry_id}"
+    assert [e.data["action"] for e in updates if e.data["issue_id"] == full] == ["remove"]
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
 
 
 async def test_store_unavailable_refuses_permit_join(
