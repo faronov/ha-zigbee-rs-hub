@@ -14,8 +14,8 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.zigbee_rs_hub import firmware
 from custom_components.zigbee_rs_hub.const import CONF_REPLACE_STOCK, DOMAIN
-from homeassistant.const import STATE_OFF, STATE_ON
-from homeassistant.core import HomeAssistant
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
+from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
@@ -267,7 +267,28 @@ async def test_hub_firmware_update_through_the_updater(
     assert (st.state, st.attributes["latest_version"]) == (STATE_ON, "0.5.1")
     assert "thread-br-s3-hub-4mb-opi-app.bin" in st.attributes["release_summary"]
 
+    # While the updater has the image the hub is away: the entity stays
+    # available, its install in progress.
+    seen: list[State | None] = []
+
+    async def while_away() -> None:
+        hub = config_entry.runtime_data
+        changed = asyncio.Event()
+        unsub = hub.add_hub_listener(changed.set)
+        try:
+            async with asyncio.timeout(5):
+                while hub.connected:
+                    await changed.wait()
+                    changed.clear()
+        finally:
+            unsub()
+        seen.append(hass.states.get(entity_id))
+
+    fake_hub.maint.on_updater_upload = while_away
     await _install(hass, entity_id, backup=True)
+    assert seen[0] is not None
+    assert seen[0].state != STATE_UNAVAILABLE
+    assert seen[0].attributes["in_progress"] is True
     assert fake_hub.calls("firmware/safeboot")[0]["for"] == "upload"
     assert not fake_hub.calls("firmware/begin")
     assert fake_hub.maint.updater_written == APP
@@ -293,10 +314,17 @@ async def test_the_updater_refusing_an_image_is_an_error(
     with pytest.raises(HomeAssistantError, match="octal PSRAM"):
         await _install(hass, entity_id)
     assert fake_hub.maint.updater_written is None
-    assert hass.states.get(entity_id).attributes["in_progress"] is False
-    # The updater waits (10 minutes) for another image: the hub is away.
+    # The updater waits (10 minutes) for another image: the hub is away, and
+    # with no install in progress the entity is unavailable.
     assert fake_hub.maint.updater["state"] == "failed"
+    assert hass.states.get(entity_id).state == STATE_UNAVAILABLE
+    # The hub back: available, nothing in progress.
     fake_hub.maint.updater = None
+    await wait_for(hass, lambda: config_entry.runtime_data.connected)
+    await hass.async_block_till_done()
+    st = hass.states.get(entity_id)
+    assert st.state != STATE_UNAVAILABLE
+    assert st.attributes["in_progress"] is False
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 

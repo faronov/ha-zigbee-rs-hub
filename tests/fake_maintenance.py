@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, Any
 from aiohttp import web
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from .fake_hub import FakeHub
 
 NETWORK_KEY = "dfb4a87593cda3f20c0eee7451bc59fd"
@@ -142,6 +144,8 @@ class FakeMaintenance:
         self.updater_written: bytes | None = None
         self.updater_headers: dict[str, str] = {}
         self.updater_refuse: str | None = None
+        # Awaited while the updater has the upload (the hub away).
+        self.on_updater_upload: Callable[[], Awaitable[None]] | None = None
         self._tasks: set[asyncio.Task[Any]] = set()
 
     def info(self) -> dict[str, Any]:
@@ -199,6 +203,8 @@ class FakeMaintenance:
         if request.headers.get("Authorization") != f"Bearer {self.hub.token}":
             return web.json_response({"error": "unauthorized"}, status=401)
         data = await request.read()
+        if self.on_updater_upload is not None:
+            await self.on_updater_upload()
         if self.updater_refuse is not None:
             self.updater |= {"state": "failed", "message": self.updater_refuse}
             return web.json_response(

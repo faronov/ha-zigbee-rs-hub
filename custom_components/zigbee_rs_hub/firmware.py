@@ -742,8 +742,12 @@ class _FirmwareEntity(UpdateEntity):
 
     @property
     def available(self) -> bool:
-        """Only while connected."""
-        return self.hub.connected
+        """While connected, and during an install.
+
+        The hub is away while its updater takes the image: the progress
+        stays visible.
+        """
+        return self.hub.connected or bool(self._attr_in_progress)
 
     async def async_added_to_hass(self) -> None:
         """Follow the connection; check GitHub soon, then twice a day."""
