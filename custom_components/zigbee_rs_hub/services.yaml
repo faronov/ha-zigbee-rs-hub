@@ -464,3 +464,36 @@ ncp_update:
       default: false
       selector:
         boolean:
+add_install_code:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: zigbee_rs_hub
+    code:
+      required: true
+      example: "Z:0017880108A1B2C3$I:83FED3407A939723A5C639B26916D505C3B5"
+      selector:
+        text:
+          multiline: true
+    ieee:
+      example: "00:17:88:01:08:a1:b2:c3"
+      selector:
+        text:
+    duration:
+      default: 254
+      selector:
+        number:
+          min: 0
+          max: 254
+          unit_of_measurement: s
+    install_code_only:
+      default: false
+      selector:
+        boolean:
+    ttl:
+      selector:
+        number:
+          min: 60
+          max: 86400
+          unit_of_measurement: s

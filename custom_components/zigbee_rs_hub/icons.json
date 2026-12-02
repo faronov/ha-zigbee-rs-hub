@@ -134,6 +134,9 @@
     },
     "ncp_update": {
       "service": "mdi:chip"
+    },
+    "add_install_code": {
+      "service": "mdi:qrcode-plus"
     }
   }
 }

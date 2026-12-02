@@ -799,12 +799,22 @@ class ZigbeeRsHub:
         _LOGGER.info("The hub's time zone is now %s (%s)", name, tz)
 
     async def async_permit_join(
-        self, duration: int, include_gp: bool = False, target: str | None = None
+        self,
+        duration: int,
+        include_gp: bool = False,
+        target: str | None = None,
+        install_code_only: bool = False,
     ) -> None:
-        """Open (or close, duration 0) the network for joining."""
+        """Open (or close, duration 0) the network for joining.
+
+        `install_code_only`: only devices with an install code the hub holds
+        may join (API 1.10, maintenance feature `install_code_only`).
+        """
         params: dict[str, Any] = {"duration_s": duration, "include_gp": include_gp}
         if target:
             params["target"] = target
+        if install_code_only:
+            params["install_code_only"] = True
         await self.async_request("network/permit_join", **params)
         if not self.supports_network:
             return

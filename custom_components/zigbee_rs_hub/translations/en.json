@@ -736,6 +736,15 @@
     },
     "no_crash": {
       "message": "The hub keeps no crash record."
+    },
+    "install_codes_unsupported": {
+      "message": "This hub's coordinator takes no install codes (the zigbee-rs NCP does not yet; EmberZNet and Z-Stack do)."
+    },
+    "install_code_only_unsupported": {
+      "message": "This hub's coordinator cannot open joining to install codes only."
+    },
+    "install_code_invalid": {
+      "message": "The hub refused the install code: {message}"
     }
   },
   "services": {
@@ -1256,6 +1265,36 @@
         "upload_only": {
           "name": "Upload only",
           "description": "Upload and check the image and report what it is; do not flash."
+        }
+      }
+    },
+    "add_install_code": {
+      "name": "Add install code",
+      "description": "Gives the hub a device's install code (or its QR code's text), so that a device that joins only with its install code can pair, then opens the network for joining (docs/install-codes.md).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hub",
+          "description": "The hub (needed when there are several)."
+        },
+        "code": {
+          "name": "Install code",
+          "description": "The install code with its CRC (hex, spaces allowed), or the text of its QR code or label: Z:IEEE$I:code…, Aqara, Hue, Bosch, or IEEE,code."
+        },
+        "ieee": {
+          "name": "IEEE address",
+          "description": "The device's IEEE address, when the code's text has none."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Seconds the network then stays open (0: add the code only)."
+        },
+        "install_code_only": {
+          "name": "Install codes only",
+          "description": "Only devices with an install code may join while the network is open."
+        },
+        "ttl": {
+          "name": "Keep for",
+          "description": "Seconds the hub keeps the code for its device (default 3600)."
         }
       }
     }

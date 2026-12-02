@@ -834,6 +834,27 @@ class FakeHub:
             image = {"image": 40 + req["upload"], "size": len(self.uploads[req["upload"]])}
             self.images.append(image)
             await ok(image)
+        elif kind == "network/install_code/add" and "install_codes" in (
+            self.maint.maintenance or []
+        ):
+            # The hub reads and checks the code (docs/install-codes.md);
+            # here a code ending in C3B4 has a bad CRC.
+            code = req["code"]
+            if code.upper().endswith("C3B4"):
+                await err("invalid_value", "code: the CRC does not match: a mistyped digit?")
+            elif "Z:" not in code and "ieee" not in req:
+                await err(
+                    "invalid_value", "ieee: the device's IEEE address (the code's text has none)"
+                )
+            else:
+                await ok(
+                    {
+                        "device": "zb:0017880108a1b2c3",
+                        "expires_in_s": req.get("ttl_s", 3600),
+                        "format": "csa_qr" if "Z:" in code else "hex",
+                        "code_bytes": 16,
+                    }
+                )
         else:
             await err("invalid_format", f"unknown variant `{kind}`")
 

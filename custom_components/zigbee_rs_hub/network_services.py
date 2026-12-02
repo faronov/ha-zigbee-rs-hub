@@ -1,4 +1,4 @@
-"""Services of network health, bindings, groups, hub settings and the Zigbee2MQTT import."""
+"""Services of network health, bindings, groups, hub settings, install codes and the Z2M import."""
 
 from __future__ import annotations
 
@@ -8,12 +8,13 @@ import voluptuous as vol
 
 from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.service import async_register_admin_service
 
 from . import bindings, z2m_import
-from .const import ATTR_CONFIG_ENTRY_ID, DOMAIN
+from .api import HubApiError
+from .const import ATTR_CONFIG_ENTRY_ID, ATTR_DURATION, DOMAIN, PERMIT_JOIN_DEFAULT
 from .hub import ZigbeeRsHub
 from .settings_entities import CHANNEL_NOTIFICATION
 
@@ -27,6 +28,7 @@ SERVICE_GROUP_ADD_MEMBER = "group_add_member"
 SERVICE_GROUP_REMOVE_MEMBER = "group_remove_member"
 SERVICE_CHANGE_CHANNEL = "change_channel"
 SERVICE_IMPORT_FROM_Z2M = "import_from_z2m"
+SERVICE_ADD_INSTALL_CODE = "add_install_code"
 
 ATTR_DEVICE_ID = "device_id"
 ATTR_ENDPOINT = "endpoint"
@@ -98,6 +100,20 @@ CHANGE_CHANNEL_SCHEMA = vol.Schema(
         vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
         vol.Optional("channel"): vol.All(vol.Coerce(int), vol.Range(min=11, max=26)),
         vol.Required("confirm"): cv.boolean,
+    }
+)
+ADD_INSTALL_CODE_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        # The install code (hex with its CRC), or its QR code's or label's
+        # text; the hub reads and checks it (docs/install-codes.md).
+        vol.Required("code"): vol.All(cv.string, vol.Strip, vol.Length(min=1, max=512)),
+        vol.Optional("ieee"): vol.All(cv.string, vol.Strip, vol.Length(min=1, max=40)),
+        vol.Optional(ATTR_DURATION, default=PERMIT_JOIN_DEFAULT): vol.All(
+            vol.Coerce(int), vol.Range(min=0, max=254)
+        ),
+        vol.Optional("install_code_only", default=False): cv.boolean,
+        vol.Optional("ttl"): vol.All(vol.Coerce(int), vol.Range(min=60, max=86400)),
     }
 )
 IMPORT_FROM_Z2M_SCHEMA = vol.Schema(
@@ -251,6 +267,39 @@ def async_setup_services(hass: HomeAssistant) -> None:
     async def import_from_z2m(call: ServiceCall) -> ServiceResponse:
         return await z2m_import.async_import_from_z2m(hass, _one_hub(hass, call), dict(call.data))
 
+    async def add_install_code(call: ServiceCall) -> ServiceResponse:
+        hub = _one_hub(hass, call)
+        maintenance = hub.info.get("maintenance") or []
+        if "install_codes" not in maintenance:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="install_codes_unsupported"
+            )
+        only = call.data["install_code_only"]
+        if only and "install_code_only" not in maintenance:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="install_code_only_unsupported"
+            )
+        params: dict[str, Any] = {"code": call.data["code"]}
+        if ieee := call.data.get("ieee"):
+            params["ieee"] = ieee
+        if ttl := call.data.get("ttl"):
+            params["ttl_s"] = ttl
+        try:
+            result = await hub.async_request("network/install_code/add", **params)
+        except HomeAssistantError as err:
+            cause = err.__cause__
+            if isinstance(cause, HubApiError) and cause.code in ("invalid_value", "invalid_format"):
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="install_code_invalid",
+                    translation_placeholders={"message": cause.message},
+                ) from err
+            raise
+        duration = call.data[ATTR_DURATION]
+        if duration:
+            await hub.async_permit_join(duration, install_code_only=only)
+        return {**(result if isinstance(result, dict) else {}), "permit_join_s": duration}
+
     hass.services.async_register(
         DOMAIN,
         SERVICE_SCAN_TOPOLOGY,
@@ -268,6 +317,14 @@ def async_setup_services(hass: HomeAssistant) -> None:
     ):
         hass.services.async_register(DOMAIN, name, handler, schema, SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, SERVICE_GROUP_REMOVE, group_remove, GROUP_REMOVE_SCHEMA)
+    # A device's install code, then joining opened (as permit_join).
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_ADD_INSTALL_CODE,
+        add_install_code,
+        ADD_INSTALL_CODE_SCHEMA,
+        SupportsResponse.OPTIONAL,
+    )
     # The network moves, or keys are restored from files: administrators only.
     async_register_admin_service(
         hass,

@@ -176,7 +176,9 @@ has, and the integration maps them 1:1 onto HA platforms.
   [Replacing the MG24 firmware](https://github.com/faronov/zigbee-rs-hub/blob/main/docs/dongle-max.md#replacing-the-mg24-firmware-zigbee-rs-zrhp)
   for the images and the way back.
 - Services: `zigbee_rs_hub.permit_join` (duration, Green Power window, a
-  router to join through), `zigbee_rs_hub.reinterview_device`,
+  router to join through), `zigbee_rs_hub.add_install_code` (a device's
+  install code or its QR code's text, then joining opened, optionally to
+  install codes only), `zigbee_rs_hub.reinterview_device`,
   `zigbee_rs_hub.reconfigure_device`, `zigbee_rs_hub.update_catalog`;
   for administrators `zigbee_rs_hub.remove_device` (below),
   `zigbee_rs_hub.backup_now`, `zigbee_rs_hub.restore_backup`,
@@ -448,6 +450,7 @@ What needs which hub firmware:
 | Device pictures (option; `definition_model` in the device record) | 0.1.8 |
 | Removal that waits for the device (pending and failed removal repair issues with Force remove, `remove_device` `cancel`) | 0.4.4 (API 1.6); before, Delete device and `remove_device` (`force`) remove at once |
 | Crash reports (a repair issue per crash with its report, saving the report and core dump, Report on GitHub, `save_crash_report`) | the next hub release (API 1.7, `hub/crash`); before, the reset-reason crash issue |
+| `add_install_code` (EmberZNet and Z-Stack radios; not the zigbee-rs NCP yet) | the next hub release (API 1.10, maintenance feature `install_codes`) |
 
 Use the newest hub release with the newest integration; the end-to-end
 tests run against the hub releases in the `e2e` job's matrix of
@@ -538,6 +541,7 @@ From then on HACS tracks the installed version.
 | API 1.7: `hub/system` `crash.records`, `hub/crash`, `hub/crash/coredump`, `hub/crash/ack`, event `crash_updated` | a repair issue per unseen crash record (`crash_report`; fix: save the report and core dump, Report on GitHub, mark as seen), `hub_crashed` event, `save_crash_report` service, the core dump download (`/api/zigbee_rs_hub/<entry>/crash/<record>/coredump`, administrators, a signed link in the fix flow) |
 | HA service call | `entities/command {uid, command, params}` with HA's service and parameter names (`turn_on {brightness, transition, color_temp_kelvin, xy_color, hs_color}`, `set_value {value}`, `select_option {option}`, `press`, `set_temperature`, `set_cover_position`, …); hub errors become `HomeAssistantError` |
 | `network/permit_join` | Permit join button (254 s, Green Power included) and the `permit_join` service |
+| API 1.10: `network/install_code/add`, `network/permit_join {install_code_only}`; maintenance features `install_codes`, `install_code_only` | `add_install_code` service (the hub reads and checks the code or QR text; its refusal is a validation error with the hub's reason), then permit join |
 | `devices/remove`, `devices/reinterview`, `devices/reconfigure`, `devices/diagnostics` | Delete device, services, device diagnostics |
 | API 1.6: `devices/remove` answers `removed`, `removing` (`deadline`) or the error `remove_failed`; `force`, `cancel`; event `device_removal` (`removed`, `remove_failed` with `reason` and `message`, `cancelled`); device record `removal`, `removal_since`, `removal_deadline`, `removal_reason`, `removal_message` | Delete device keeps a device that has not left yet; repair issues `removal_pending` and `removal_failed` (fix: `force` or `cancel`); `remove_device` service |
 | group devices `grp:<id>` and their entities (14.9) | ordinary devices and entities; platform `scene` → HA `scene` (`activate`) |
