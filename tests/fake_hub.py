@@ -434,6 +434,9 @@ class FakeHub:
         app.router.add_get("/api", self._handler)
         app.router.add_get("/index.json", self._index)
         app.router.add_get("/files/{name}", self._file)
+        # The safeboot layout's updater, on the hub's address while it runs.
+        app.router.add_get("/status", self.maint.updater_status)
+        app.router.add_post("/upload", self.maint.updater_upload)
         self._runner = web.AppRunner(app)
         await self._runner.setup()
         self._site = web.TCPSite(self._runner, "127.0.0.1", port or self.port)
@@ -652,6 +655,9 @@ class FakeHub:
         }
 
     async def _handler(self, request: web.Request) -> web.WebSocketResponse:
+        if self.maint.updater is not None:
+            # The hub is away: its updater runs (no API).
+            raise web.HTTPServiceUnavailable
         ws = web.WebSocketResponse()
         await ws.prepare(request)
         self.connections += 1

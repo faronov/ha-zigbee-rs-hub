@@ -14,8 +14,8 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.zigbee_rs_hub import firmware
 from custom_components.zigbee_rs_hub.const import CONF_REPLACE_STOCK, DOMAIN
-from homeassistant.const import STATE_OFF, STATE_ON
-from homeassistant.core import HomeAssistant
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
+from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
@@ -37,6 +37,7 @@ NCP_MANIFEST = Path(__file__).parent / "fixtures" / "ncp-v0.1.3-release-manifest
 def fast_flash(monkeypatch: pytest.MonkeyPatch) -> None:
     """Poll the NCP flash quickly."""
     monkeypatch.setattr(firmware, "FLASH_POLL", 0.01)
+    monkeypatch.setattr(firmware, "UPDATER_POLL", 0.01)
 
 
 @pytest.fixture
@@ -59,6 +60,7 @@ def publish_hub(github: FakeGithub, version: str = "0.4.2", app: bytes = APP) ->
             f"zrh-donglem-{version}-app.bin": app,
             f"zrh-donglem-{version}-devtools-app.bin": b"dev",
             "tbr-hub.bin": b"s3",
+            f"zigbee-rs-hub-{version}-thread-br-s3-hub-4mb-opi-app.bin": app,
         },
         body="### Fixes\n- a fix",
     )
@@ -139,6 +141,34 @@ def test_release_helpers() -> None:
     assert pick(manifest, "zrh-donglem", True, None)["id"] == "sonoff-dongle-max-devtools"
     assert pick(manifest, "zrh-donglem", False, "octal") is None
     assert pick(manifest, "unknown", False, None) is None
+    # The board firmware/status names (the safeboot layout), whatever the family.
+    assert pick(manifest, "tbr-hub", False, "octal", "thread-br-s3-hub-4mb-opi")["id"] == (
+        "thread-br-s3-hub-4mb-opi"
+    )
+    assert pick(manifest, "tbr-hub", False, "octal", "thread-br-s3-hub-4mb") is None
+
+
+def test_pick_h2_image() -> None:
+    def board(board_id: str, name: str) -> dict[str, Any]:
+        app = {"name": name, "size": 761200, "sha256": "4f" * 32, "offset": 65536}
+        return {"id": board_id, "chip": "esp32h2", "app_version": "0.1.6", "files": {"app": app}}
+
+    manifest = {
+        "boards": [
+            board("esp32c6-devkit-ncp", "zrhp-ncp-c6-usj-0.1.6-app.bin"),
+            board("thread-br-h2-ncp", "zrhp-ncp-h2-br-0.1.6-app.bin"),
+            board("esp32h2-devkit-ncp", "zrhp-ncp-h2-usj-0.1.6-app.bin"),
+        ],
+        "gecko_images": [],
+    }
+    assert firmware.pick_h2_image(manifest) == {
+        "name": "zrhp-ncp-h2-br-0.1.6-app.bin",
+        "size": 761200,
+        "sha256": "4f" * 32,
+        "board": "thread-br-h2-ncp",
+        "version": "0.1.6",
+    }
+    assert firmware.pick_h2_image({"boards": manifest["boards"][:1]}) is None
 
 
 def test_pick_ncp_image_from_the_real_manifest() -> None:
@@ -220,6 +250,81 @@ async def test_hub_firmware_update(
     assert st.attributes["installed_version"] == "0.4.2"
     assert st.attributes["in_progress"] is False
     assert "get hub-v0.4.2/zrh-donglem-0.4.2-app.bin" in github.requests
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_hub_firmware_update_through_the_updater(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+) -> None:
+    # The Thread BR S3 on the safeboot layout: its updater takes the image.
+    fake_hub.maint.s3_safeboot("0.5.0")
+    fake_hub.maint.fw_image_version = "tbr-hub-0.5.1"
+    publish_hub(github, "0.5.1")
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    assert entity_id is not None
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_ON, "0.5.1")
+    assert "thread-br-s3-hub-4mb-opi-app.bin" in st.attributes["release_summary"]
+
+    # While the updater has the image the hub is away: the entity stays
+    # available, its install in progress.
+    seen: list[State | None] = []
+
+    async def while_away() -> None:
+        hub = config_entry.runtime_data
+        changed = asyncio.Event()
+        unsub = hub.add_hub_listener(changed.set)
+        try:
+            async with asyncio.timeout(5):
+                while hub.connected:
+                    await changed.wait()
+                    changed.clear()
+        finally:
+            unsub()
+        seen.append(hass.states.get(entity_id))
+
+    fake_hub.maint.on_updater_upload = while_away
+    await _install(hass, entity_id, backup=True)
+    assert seen[0] is not None
+    assert seen[0].state != STATE_UNAVAILABLE
+    assert seen[0].attributes["in_progress"] is True
+    assert fake_hub.calls("firmware/safeboot")[0]["for"] == "upload"
+    assert not fake_hub.calls("firmware/begin")
+    assert fake_hub.maint.updater_written == APP
+    headers = fake_hub.maint.updater_headers
+    assert headers["Authorization"] == f"Bearer {fake_hub.token}"
+    assert headers["X-Image-Sha256"] == hashlib.sha256(APP).hexdigest()
+    assert [b["reason"] for b in config_entry.runtime_data.backups.backups] == ["before_hub_update"]
+    st = hass.states.get(entity_id)
+    assert (st.state, st.attributes["installed_version"]) == (STATE_OFF, "0.5.1")
+    assert st.attributes["in_progress"] is False
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_the_updater_refusing_an_image_is_an_error(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+) -> None:
+    fake_hub.maint.s3_safeboot("0.5.0")
+    fake_hub.maint.updater_refuse = "built for quad PSRAM; this board has octal PSRAM"
+    publish_hub(github, "0.5.1")
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    await _check(hass, entity_id)
+    with pytest.raises(HomeAssistantError, match="octal PSRAM"):
+        await _install(hass, entity_id)
+    assert fake_hub.maint.updater_written is None
+    # The updater waits (10 minutes) for another image: the hub is away, and
+    # with no install in progress the entity is unavailable.
+    assert fake_hub.maint.updater["state"] == "failed"
+    assert hass.states.get(entity_id).state == STATE_UNAVAILABLE
+    # The hub back: available, nothing in progress.
+    fake_hub.maint.updater = None
+    await wait_for(hass, lambda: config_entry.runtime_data.connected)
+    await hass.async_block_till_done()
+    st = hass.states.get(entity_id)
+    assert st.state != STATE_UNAVAILABLE
+    assert st.attributes["in_progress"] is False
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 
@@ -383,6 +488,39 @@ async def test_ncp_update_from_a_release(
     assert reasons == ["before_ncp_update"]
     await wait_for(hass, lambda: hass.states.get(entity_id).state == STATE_OFF)
     assert hass.states.get(entity_id).attributes["installed_version"] == "0.1.3"
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_h2_ncp_update_from_a_release(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+) -> None:
+    # The Thread BR S3's H2: the release's thread-br-h2-ncp app image.
+    fake_hub.maint.s3_safeboot("0.5.0")
+    fake_hub.maint.ncp_fw = "0.1.6"
+    fake_hub.network["ncp"]["fw"] = "0.1.5"
+    h2_app = b"\xe9" + bytes(range(100)) * 40
+    name = "zrhp-ncp-h2-br-0.1.6-app.bin"
+    app = {"name": name, "size": len(h2_app), "sha256": hashlib.sha256(h2_app).hexdigest()}
+    manifest = {
+        "schema": 1,
+        "tag": "ncp-v0.1.6",
+        "version": "0.1.6",
+        "boards": [{"id": "thread-br-h2-ncp", "app_version": "0.1.6", "files": {"app": app}}],
+        "gecko_images": [],
+    }
+    github.add(
+        NCP_REPO,
+        "ncp-v0.1.6",
+        {"release-manifest.json": json.dumps(manifest).encode(), name: h2_app},
+    )
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "ncp_firmware")
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_ON, "0.1.6")
+    assert name in st.attributes["release_summary"]
+    await _install(hass, entity_id)
+    assert fake_hub.maint.ncp_flashed == h2_app
+    await wait_for(hass, lambda: hass.states.get(entity_id).state == STATE_OFF)
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 

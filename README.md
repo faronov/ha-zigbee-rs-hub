@@ -142,12 +142,24 @@ has, and the integration maps them 1:1 onto HA platforms.
   application in the other slot (its first self-update) is updated only
   with *Configure* → *Hub firmware* → *Allow the first hub update to
   replace SONOFF's firmware* (shown for such hubs only): afterwards the way back to SONOFF's firmware is USB only.
-  Hubs without the API get no entity: the ESP32-S3 Thread Border Router
-  hub (its 8 MB layout has A/B slots, but no update API; flash it with
-  the web flasher or `esptool`) and the 4 MB layout (no second slot).
+  The ESP32-S3 Thread Border Router hub on the **safeboot layout** (hub
+  0.5.0: `firmware/status` `method: safeboot`, its updater in `factory`;
+  zigbee-rs-hub docs/safeboot.md) is updated through its updater: the
+  image is the board `firmware/status` names (`thread-br-s3-hub-4mb-opi`
+  …); Install downloads and checks it as above, asks the hub to reboot into
+  its updater (`firmware/safeboot {for: upload}`), waits for the updater
+  on the hub's address (`GET /status`, `mode: safeboot`, up to 150 s),
+  POSTs the image to its `/upload` with the API token and its SHA-256
+  (progress), and waits for the hub to come back with the new version
+  (it is away some 30–90 s; an image that never confirms itself makes the
+  updater put the last good release back, and the install reports the
+  version the hub came back with). Hubs without the API get no entity: the
+  S3 with the tables of 0.4.x (install 0.5.0 with the web flasher once).
 - **Radio firmware** (`update`, on the hub device) on hubs with the NCP
   updater (`ncp_update` in `maintenance`: the SONOFF Dongle Max's MG24
-  through its Gecko bootloader, hub firmware 0.4.2 or newer): the radio's
+  through its Gecko bootloader, hub firmware 0.4.2 or newer; the Thread BR
+  S3's H2 through its ROM loader, hub 0.5.0: the release's
+  `thread-br-h2-ncp` app image from `boards[]`): the radio's
   firmware from `network/info` (`EmberZNet 7.4.5.0`, or the zigbee-rs ZRHP
   NCP's version as it reports it, `0.1.4-rc.1` included, so that the final
   `0.1.4` is newer). A newer `ncp-v*` release of
@@ -446,6 +458,7 @@ What needs which hub firmware:
 | NCP log level | the next hub release (`network/ncp_log`, zigbee-rs NCPs) |
 | Backups in HA (`backup_now`, `restore_backup`, `list_backups`, `delete_backups`, Last backup sensor) | 0.1.3 (the replaced network's backup: 0.4.1 answers it, 0.4.2 summarises it) |
 | Hub firmware `update` entity (SONOFF Dongle Max) | 0.3.0 |
+| Hub firmware `update` entity (Thread BR S3, safeboot layout), Radio firmware for its H2 | 0.5.0 |
 | Radio firmware `update` entity, `ncp_update` (SONOFF Dongle Max) | 0.4.2 |
 | Device pictures (option; `definition_model` in the device record) | 0.1.8 |
 | Removal that waits for the device (pending and failed removal repair issues with Force remove, `remove_device` `cancel`) | 0.4.4 (API 1.6); before, Delete device and `remove_device` (`force`) remove at once |
@@ -555,7 +568,7 @@ From then on HACS tracks the installed version.
 | `network/import/preview`, `network/import` with Zigbee2MQTT's files | `import_from_z2m` service (the files read in HA as `hubctl import z2m` reads them), then the areas of Zigbee2MQTT's MQTT devices |
 | `network/backup {keys: true}`; events `device_added`, `device_removed`, `network_updated` | backup files, **Last backup** sensor, `backup_now` service, scheduled and on-change backups |
 | `network/restore {backup, more}`, then `{devices, more}` batches; the answer's or error frame's `backup` (hub 0.4.1) or `previous_backup` → `network/backup/replaced {ext_pan_id}` / `network/backup/last` (API 1.4) | `restore_backup` service; the replaced network's backup kept |
-| `hub/system`, `firmware/status`, `firmware/begin`/`chunk`/`end`/`abort`, `hub/reboot` | **Hub firmware** `update` entity |
+| `hub/system`, `firmware/status`, `firmware/begin`/`chunk`/`end`/`abort`, `hub/reboot`; on the safeboot layout `firmware/safeboot`, then the updater's `GET /status` and `POST /upload` (HTTP, the hub's address) | **Hub firmware** `update` entity |
 | `ncp/update/status`, `ncp/update/begin`/`chunk`/`end`/`abort`/`start` | **Radio firmware** `update` entity, `ncp_update` service |
 | device record `model`, `definition_model` (the hub's web UI rule for Zigbee2MQTT's picture URLs, built in HA too: the API has no picture field) | **Picture** `image` entity per device (option `device_pictures`) |
 
@@ -643,9 +656,8 @@ hassfest and the HACS validation.
 - Backups restore the network only: the hub has no export or import of its
   other data (names, automations, settings), so the backup's `hub_data`
   snapshot is for reference.
-- No firmware update from HA for the ESP32-S3 hub (no self-update API) nor
-  for its ESP32-H2 NCP (no NCP update API on the hub: the H2 is flashed
-  over its own USB port).
+- No firmware update from HA for the ESP32-S3 hub with the tables of
+  0.4.x (no updater: install 0.5.0 with the web flasher once).
 
 ## License
 
