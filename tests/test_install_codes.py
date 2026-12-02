@@ -1,4 +1,4 @@
-"""The add_install_code service (hub API 1.9, docs/install-codes.md of the hub)."""
+"""The add_install_code service (hub API 1.10, docs/install-codes.md of the hub)."""
 
 from __future__ import annotations
 

@@ -808,7 +808,7 @@ class ZigbeeRsHub:
         """Open (or close, duration 0) the network for joining.
 
         `install_code_only`: only devices with an install code the hub holds
-        may join (API 1.9, maintenance feature `install_code_only`).
+        may join (API 1.10, maintenance feature `install_code_only`).
         """
         params: dict[str, Any] = {"duration_s": duration, "include_gp": include_gp}
         if target:

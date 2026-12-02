@@ -10,7 +10,7 @@ the hub firmware each version needs.
 
 ## 0.10.0 (unreleased)
 
-- **Install codes** (hub API 1.9): the service `zigbee_rs_hub.add_install_code`
+- **Install codes** (hub API 1.10): the service `zigbee_rs_hub.add_install_code`
   gives the hub a device's install code, or the text of its QR code
   (`Z:<ieee>$I:<code>…`, Aqara, Hue, Bosch, `<ieee>,<code>`), and opens
   the network for joining (optionally to devices with an install code
