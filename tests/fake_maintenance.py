@@ -30,7 +30,7 @@ DONGLE_NAME = "SONOFF Dongle Max (Dongle-M)"
 
 def ocb(
     keys: bool = True,
-    ext_pan_id: str = "744dbdfffe641ece",
+    ext_pan_id: str = "f0e1d2c3b4a59687",
     key: str = NETWORK_KEY,
     devices: int = 2,
 ) -> dict[str, Any]:
@@ -48,7 +48,7 @@ def ocb(
             "internal": internal,
         },
         "coordinator_ieee": "00124b0001020304",
-        "pan_id": "1c06",
+        "pan_id": "2b3c",
         "extended_pan_id": ext_pan_id,
         "nwk_update_id": 2,
         "security_level": 5,
@@ -316,7 +316,7 @@ class FakeMaintenance:
         if self.hub.network.get("state") == "up" and not staged["flags"].get("force"):
             await err(
                 "invalid_value",
-                "the NCP runs a network (PAN 0x1C06); set force to replace it "
+                "the NCP runs a network (PAN 0x2B3C); set force to replace it "
                 "(it is backed up first unless skip_backup)",
             )
             return
