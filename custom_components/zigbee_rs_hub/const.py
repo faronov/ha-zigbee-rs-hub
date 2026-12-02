@@ -71,6 +71,8 @@ SERVICE_COPY_NAMES_AREAS: Final = "copy_names_areas"
 
 ATTR_DURATION: Final = "duration"
 ATTR_INCLUDE_GP: Final = "include_gp"
+# Permit join although the hub could not open its store (API 1.10).
+ATTR_CONFIRM_UNSAVED: Final = "confirm_unsaved"
 ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
 ATTR_FORCE: Final = "force"
 ATTR_CANCEL: Final = "cancel"

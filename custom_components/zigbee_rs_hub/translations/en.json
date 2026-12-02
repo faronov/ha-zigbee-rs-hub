@@ -707,6 +707,18 @@
           "not_connected": "The hub is not connected."
         }
       }
+    },
+    "store_almost_full": {
+      "title": "The storage of {hub} is almost full",
+      "description": "The zigbee-rs hub {hub} has used {fill_pct} % of the room for its records ({used} of {capacity}). When it is full, the hub no longer saves new devices: a device paired then works until the hub restarts and is gone after it. Changes of devices, last values, rules and settings that would take more room are not saved either (frame counters and the network still are). Remove devices you no longer use to make room.\n\nThis issue goes when the storage is below 75 % again."
+    },
+    "store_full": {
+      "title": "The storage of {hub} is full: new devices are not saved",
+      "description": "The zigbee-rs hub {hub} has no room left for its records ({used} of {capacity}, {fill_pct} %; {refused} refused since it started). New devices are not saved: a device paired now works until the hub restarts and is gone after it (the hub's web UI marks it “not saved”). Changes of devices, last values, rules and settings that would take more room are not saved either; frame counters and the network still are. Remove devices you no longer use to make room: what was refused is saved once it fits.\n\nThis issue goes when the storage has room again."
+    },
+    "store_unavailable": {
+      "title": "{hub} runs from RAM: devices paired now are lost at restart",
+      "description": "The zigbee-rs hub {hub} could not open its storage at this boot: {error}. It runs on a store in RAM: whatever it saves now (devices paired, their changes, settings) is lost at its next restart. Until then the hub refuses to open joining: Permit join fails, and the action `zigbee_rs_hub.permit_join` with “Pair without storage” opens it anyway.\n\nRestart the hub. If its storage cannot be opened again, report it with the hub's log and diagnostics.\n\nThis issue goes when the hub boots with its storage."
     }
   },
   "exceptions": {
@@ -745,6 +757,9 @@
     },
     "install_code_invalid": {
       "message": "The hub refused the install code: {message}"
+    },
+    "store_unavailable": {
+      "message": "{hub} did not open joining: it could not open its storage ({error}) and runs from RAM, so a device paired now is lost at its next restart. To pair anyway, use the action zigbee_rs_hub.permit_join with “Pair without storage”."
     }
   },
   "services": {
@@ -767,6 +782,10 @@
         "device_id": {
           "name": "Router",
           "description": "Only this router accepts joins; the whole network when empty."
+        },
+        "confirm_unsaved": {
+          "name": "Pair without storage",
+          "description": "Open joining although the hub could not open its storage and runs from RAM: devices paired now are lost at its next restart."
         }
       }
     },

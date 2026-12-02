@@ -804,18 +804,34 @@ class ZigbeeRsHub:
         include_gp: bool = False,
         target: str | None = None,
         install_code_only: bool = False,
+        confirm_unsaved: bool = False,
     ) -> None:
         """Open (or close, duration 0) the network for joining.
 
         `install_code_only`: only devices with an install code the hub holds
         may join (API 1.10, maintenance feature `install_code_only`).
+        `confirm_unsaved`: open it although the hub could not open its store
+        (API 1.10: it runs from RAM; refused with `store_unavailable` else).
         """
         params: dict[str, Any] = {"duration_s": duration, "include_gp": include_gp}
         if target:
             params["target"] = target
         if install_code_only:
             params["install_code_only"] = True
-        await self.async_request("network/permit_join", **params)
+        if confirm_unsaved:
+            params["confirm_unsaved"] = True
+        try:
+            await self.async_request("network/permit_join", **params)
+        except HomeAssistantError as err:
+            cause = err.__cause__
+            if isinstance(cause, HubApiError) and cause.code == "store_unavailable":
+                why = (self.monitor.store or {}).get("error") or cause.message or cause.code
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="store_unavailable",
+                    translation_placeholders={"hub": self.entry.title, "error": str(why)},
+                ) from err
+            raise
         if not self.supports_network:
             return
         # Hubs need not send a `permit_join` event for a window the host

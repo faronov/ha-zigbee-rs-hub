@@ -10,6 +10,20 @@ the hub firmware each version needs.
 
 ## 0.10.0 (unreleased)
 
+- **The hub's storage** (hub API 1.10): repair issues when the hub's
+  storage is **almost full** (from 80 %, a warning, with how much of it the
+  records take), **full** (an error: new devices are not saved, they are
+  gone after the hub restarts) or **could not be opened** at boot (an error
+  with the hub's reason: the hub runs from RAM, devices paired now are lost
+  at its restart). They come from `hub/system` `store` at every connection
+  and every 5 minutes, and from the hub's `store` event (newer than a
+  `hub/system` answer it crosses), with the event's hysteresis (back to
+  `ok` below 75 %), and go when the storage is `ok` again. While
+  the storage is not opened the hub refuses to open joining: the Permit
+  join button and the `permit_join` action fail with an error that says
+  so, and the action's new **Pair without storage** (`confirm_unsaved`)
+  opens joining anyway. The entry's diagnostics include the storage
+  (`store`).
 - **Install codes** (hub API 1.10): the service `zigbee_rs_hub.add_install_code`
   gives the hub a device's install code, or the text of its QR code
   (`Z:<ieee>$I:<code>…`, Aqara, Hue, Bosch, `<ieee>,<code>`), and opens

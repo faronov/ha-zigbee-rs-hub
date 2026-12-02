@@ -188,7 +188,8 @@ has, and the integration maps them 1:1 onto HA platforms.
   [Replacing the MG24 firmware](https://github.com/faronov/zigbee-rs-hub/blob/main/docs/dongle-max.md#replacing-the-mg24-firmware-zigbee-rs-zrhp)
   for the images and the way back.
 - Services: `zigbee_rs_hub.permit_join` (duration, Green Power window, a
-  router to join through), `zigbee_rs_hub.add_install_code` (a device's
+  router to join through, **Pair without storage**: open joining although
+  the hub could not open its storage, hub API 1.10), `zigbee_rs_hub.add_install_code` (a device's
   install code or its QR code's text, then joining opened, optionally to
   install codes only), `zigbee_rs_hub.reinterview_device`,
   `zigbee_rs_hub.reconfigure_device`, `zigbee_rs_hub.update_catalog`;
@@ -383,7 +384,14 @@ has, and the integration maps them 1:1 onto HA platforms.
   a device unheard for more than 24 hours, or gone from the network (left)
   for 10 minutes; a failed definitions catalog update (fix: run it again);
   a device removal that waits for a sleeping device or failed (hub 0.4.4;
-  fix: force the removal, or keep the device).
+  fix: force the removal, or keep the device); the hub's storage (hub API
+  1.10, `hub/system` `store` at every connection and every 5 minutes, and
+  the `store` event):
+  **almost full** (from 80 %, a warning), **full** (an error: new devices
+  are not saved, gone after the hub restarts) or **not opened** (an error
+  with the hub's reason: the hub runs from RAM, devices paired now are lost
+  at its restart; Permit join is refused with a clear error until then,
+  the `permit_join` action's **Pair without storage** opens it anyway).
 - **Device pictures** (option, off by default; *Configure* → *Device
   pictures*): a **Picture** `image` entity (diagnostic) per Zigbee and
   Green Power device with Zigbee2MQTT's picture of its model, the one the
@@ -407,7 +415,8 @@ has, and the integration maps them 1:1 onto HA platforms.
   SVG sources and the script that renders them are in
   [`assets/brand/`](assets/brand/).
 - Diagnostics (entry and device; the device download includes the hub's
-  `devices/diagnostics`), with the token and any keys redacted.
+  `devices/diagnostics`; the entry's, the hub's storage: `hub/system`
+  `store`), with the token and any keys redacted.
 - English and Russian translations.
 
 ## Requirements
@@ -464,6 +473,7 @@ What needs which hub firmware:
 | Removal that waits for the device (pending and failed removal repair issues with Force remove, `remove_device` `cancel`) | 0.4.4 (API 1.6); before, Delete device and `remove_device` (`force`) remove at once |
 | Crash reports (a repair issue per crash with its report, saving the report and core dump, Report on GitHub, `save_crash_report`) | the next hub release (API 1.7, `hub/crash`); before, the reset-reason crash issue |
 | `add_install_code` (EmberZNet and Z-Stack radios; not the zigbee-rs NCP yet) | the next hub release (API 1.10, maintenance feature `install_codes`) |
+| Storage repairs (almost full, full, not opened), Permit join refused without storage (**Pair without storage**) | the next hub release (API 1.10, `hub/system` `store.state`) |
 
 Use the newest hub release with the newest integration; the end-to-end
 tests run against the hub releases in the `e2e` job's matrix of
@@ -554,6 +564,7 @@ From then on HACS tracks the installed version.
 | API 1.7: `hub/system` `crash.records`, `hub/crash`, `hub/crash/coredump`, `hub/crash/ack`, event `crash_updated` | a repair issue per unseen crash record (`crash_report`; fix: save the report and core dump, Report on GitHub, mark as seen), `hub_crashed` event, `save_crash_report` service, the core dump download (`/api/zigbee_rs_hub/<entry>/crash/<record>/coredump`, administrators, a signed link in the fix flow) |
 | HA service call | `entities/command {uid, command, params}` with HA's service and parameter names (`turn_on {brightness, transition, color_temp_kelvin, xy_color, hs_color}`, `set_value {value}`, `select_option {option}`, `press`, `set_temperature`, `set_cover_position`, …); hub errors become `HomeAssistantError` |
 | `network/permit_join` | Permit join button (254 s, Green Power included) and the `permit_join` service |
+| API 1.10: `hub/system` `store` (`state`: `ok`, `almost_full`, `full`, `unavailable` with `error`; `used_bytes`, `capacity_bytes`, `fill_pct`, `refused`), event `store` (topic `network`); `network/permit_join` error `store_unavailable`, `confirm_unsaved` | repair issues `store_almost_full` (warning), `store_full`, `store_unavailable` (errors; gone at `ok`); Permit join's translated error, the `permit_join` service's `confirm_unsaved`; `store` in the entry's diagnostics |
 | API 1.10: `network/install_code/add`, `network/permit_join {install_code_only}`; maintenance features `install_codes`, `install_code_only` | `add_install_code` service (the hub reads and checks the code or QR text; its refusal is a validation error with the hub's reason), then permit join |
 | `devices/remove`, `devices/reinterview`, `devices/reconfigure`, `devices/diagnostics` | Delete device, services, device diagnostics |
 | API 1.6: `devices/remove` answers `removed`, `removing` (`deadline`) or the error `remove_failed`; `force`, `cancel`; event `device_removal` (`removed`, `remove_failed` with `reason` and `message`, `cancelled`); device record `removal`, `removal_since`, `removal_deadline`, `removal_reason`, `removal_message` | Delete device keeps a device that has not left yet; repair issues `removal_pending` and `removal_failed` (fix: `force` or `cancel`); `remove_device` service |
