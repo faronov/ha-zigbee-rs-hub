@@ -13,8 +13,9 @@ checks its SHA-256 against the manifest and `SHA256SUMS`; then:
   `end`: the hub checks it again and selects it) and reboots the hub
   (`hub/reboot`). The first update of a Dongle Max writes over SONOFF's
   application (`replace_stock`): only with the entry's option.
-- The safeboot layout (the Thread BR board's ESP32-S3 from 0.5.0,
-  `firmware/status` `method: safeboot`; docs/safeboot.md): the hub reboots
+- The safeboot layout (the Thread BR board's ESP32-S3 from 0.5.0, the lite
+  edition's HMG-01 Plus after it; `firmware/status` `method: safeboot`,
+  its `board` the manifest entry; docs/safeboot.md): the hub reboots
   into its updater (`firmware/safeboot {for: upload}`), which answers on the
   same address (`GET /status`, `mode: safeboot`); Home Assistant POSTs the
   image to its `/upload` with the API token, follows its status and waits

@@ -61,6 +61,8 @@ def publish_hub(github: FakeGithub, version: str = "0.4.2", app: bytes = APP) ->
             f"zrh-donglem-{version}-devtools-app.bin": b"dev",
             "tbr-hub.bin": b"s3",
             f"zigbee-rs-hub-{version}-thread-br-s3-hub-4mb-opi-app.bin": app,
+            f"zrh-lite-{version}-app.bin": b"lite-zrhp",
+            f"zrh-lite-znp-{version}-app.bin": app,
         },
         body="### Fixes\n- a fix",
     )
@@ -146,6 +148,9 @@ def test_release_helpers() -> None:
         "thread-br-s3-hub-4mb-opi"
     )
     assert pick(manifest, "tbr-hub", False, "octal", "thread-br-s3-hub-4mb") is None
+    # The lite edition's two images: by the board id, else by the image family.
+    assert pick(manifest, "zrh-lite-znp", False, "none", "hmg01-plus-znp")["id"] == "hmg01-plus-znp"
+    assert pick(manifest, "zrh-lite", False, "none")["id"] == "hmg01-plus"
 
 
 def test_pick_h2_image() -> None:
@@ -299,6 +304,32 @@ async def test_hub_firmware_update_through_the_updater(
     st = hass.states.get(entity_id)
     assert (st.state, st.attributes["installed_version"]) == (STATE_OFF, "0.5.1")
     assert st.attributes["in_progress"] is False
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_lite_hub_update_through_its_updater(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+) -> None:
+    # The lite edition (HMG-01 Plus) on its safeboot table, the ZNP image: the
+    # release's entry firmware/status names, through the updater as on the S3.
+    fake_hub.maint.lite_safeboot("0.5.0")
+    fake_hub.maint.fw_image_version = "zrh-lite-znp-0.5.1"
+    publish_hub(github, "0.5.1")
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    assert entity_id is not None
+    assert _entity(hass, config_entry, "ncp_firmware") is None
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_ON, "0.5.1")
+    assert "zrh-lite-znp-0.5.1-app.bin" in st.attributes["release_summary"]
+    await _install(hass, entity_id)
+    assert fake_hub.calls("firmware/safeboot")[0]["for"] == "upload"
+    assert not fake_hub.calls("firmware/begin")
+    # The ZNP image, not zrh-lite's.
+    assert fake_hub.maint.updater_written == APP
+    assert "get hub-v0.5.1/zrh-lite-znp-0.5.1-app.bin" in github.requests
+    st = hass.states.get(entity_id)
+    assert (st.state, st.attributes["installed_version"]) == (STATE_OFF, "0.5.1")
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 

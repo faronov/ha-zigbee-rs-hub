@@ -153,8 +153,13 @@ has, and the integration maps them 1:1 onto HA platforms.
   (progress), and waits for the hub to come back with the new version
   (it is away some 30–90 s; an image that never confirms itself makes the
   updater put the last good release back, and the install reports the
-  version the hub came back with). Hubs without the API get no entity: the
-  S3 with the tables of 0.4.x (install 0.5.0 with the web flasher once).
+  version the hub came back with). The lite edition (HamGeek HMG-01 Plus,
+  `zrh-lite` / `zrh-lite-znp`, on its safeboot table: hub firmware after
+  0.5.0) is updated the same way, its image the release's `hmg01-plus` or
+  `hmg01-plus-znp` entry as `firmware/status` names it (its updater runs on
+  Ethernet or Wi-Fi). Hubs without the API get no entity: the S3 with the
+  tables of 0.4.x (install 0.5.0 with the web flasher once), a lite hub on
+  0.5.0's interim table.
 - **Radio firmware** (`update`, on the hub device) on hubs with the NCP
   updater (`ncp_update` in `maintenance`: the SONOFF Dongle Max's MG24
   through its Gecko bootloader, hub firmware 0.4.2 or newer; the Thread BR
@@ -469,6 +474,7 @@ What needs which hub firmware:
 | Backups in HA (`backup_now`, `restore_backup`, `list_backups`, `delete_backups`, Last backup sensor) | 0.1.3 (the replaced network's backup: 0.4.1 answers it, 0.4.2 summarises it) |
 | Hub firmware `update` entity (SONOFF Dongle Max) | 0.3.0 |
 | Hub firmware `update` entity (Thread BR S3, safeboot layout), Radio firmware for its H2 | 0.5.0 |
+| Hub firmware `update` entity (lite edition, HMG-01 Plus, safeboot table) | after 0.5.0 (the lite images' updater; the integration needs no change) |
 | Radio firmware `update` entity, `ncp_update` (SONOFF Dongle Max) | 0.4.2 |
 | Device pictures (option; `definition_model` in the device record) | 0.1.8 |
 | Removal that waits for the device (pending and failed removal repair issues with Force remove, `remove_device` `cancel`) | 0.4.4 (API 1.6); before, Delete device and `remove_device` (`force`) remove at once |

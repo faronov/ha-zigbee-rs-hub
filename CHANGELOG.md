@@ -8,6 +8,15 @@ with the hub firmware, from `integrations/home-assistant` of
 history is kept in this repository). The README's compatibility table lists
 the hub firmware each version needs.
 
+## Unreleased
+
+- **Lite edition hubs** (HamGeek HMG-01 Plus, `zrh-lite`, `zrh-lite-znp`;
+  hub firmware after 0.5.0, on the lite safeboot table): the **Hub
+  firmware** entity updates them through their updater as it does the
+  Thread BR S3: the release's `hmg01-plus` or `hmg01-plus-znp` image, as
+  `firmware/status` names it. Tests with a lite hub (the ZNP image chosen,
+  not `zrh-lite`'s); no code change was needed.
+
 ## 0.10.0 (2026-12-03)
 
 For hub 0.5.0 (API 1.10); older hubs keep working without what they lack.
