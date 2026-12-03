@@ -165,7 +165,7 @@ async def test_device_pictures(
     image = await async_get_image(hass, sensor)
     assert (image.content, image.content_type) == (PNG, "image/png")
     entry = er.async_get(hass).async_get(sensor)
-    assert entry.entity_category == "diagnostic"
+    assert entry.entity_category is None
     assert entry.disabled_by is None
     # No picture of the model, no definition: unavailable; without a
     # definition nothing is asked.

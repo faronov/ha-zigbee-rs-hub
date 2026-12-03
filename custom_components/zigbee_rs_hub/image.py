@@ -7,7 +7,6 @@ from collections.abc import Callable
 
 from homeassistant.components.image import ImageEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EntityCategory
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -102,7 +101,6 @@ class DevicePicture(ImageEntity):
 
     _attr_has_entity_name = True
     _attr_translation_key = "picture"
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(
         self,
