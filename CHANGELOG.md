@@ -12,6 +12,10 @@ the hub firmware each version needs.
 
 For the next hub release (API 1.11); older hubs keep working without it.
 
+- **Device pictures:** the **Picture** entity is no longer a diagnostic
+  one, so the device page shows it near the top with the device's other
+  entities instead of at the bottom under *Diagnostic*. Home Assistant's
+  device information card has no place for a picture.
 - **Lite edition hubs** (HamGeek HMG-01 Plus, `zrh-lite`, `zrh-lite-znp`;
   hub firmware after 0.5.0, on the lite safeboot table): the **Hub
   firmware** entity updates them through their updater as it does the

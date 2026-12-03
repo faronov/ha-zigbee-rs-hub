@@ -431,7 +431,7 @@ has, and the integration maps them 1:1 onto HA platforms.
   at its restart; Permit join is refused with a clear error until then,
   the `permit_join` action's **Pair without storage** opens it anyway).
 - **Device pictures** (option, off by default; *Configure* → *Device
-  pictures*): a **Picture** `image` entity (diagnostic) per Zigbee and
+  pictures*): a **Picture** `image` entity per Zigbee and
   Green Power device with Zigbee2MQTT's picture of its model, the one the
   hub's web UI shows: `https://www.zigbee2mqtt.io/images/devices/<model>.png`
   for a device with a resolved definition (`definition_model` of the device
