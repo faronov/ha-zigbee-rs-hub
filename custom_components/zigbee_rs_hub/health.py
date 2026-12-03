@@ -1,9 +1,10 @@
 """Network health sensors: hub-level counts, per-device diagnostics, MQTT bridge.
 
 The hub serves link quality, RSSI and last seen as its own entities
-(device-support 4.6); these add what its device records, the network map
-and `devices/diagnostics` tell besides. Per-device sensors are disabled by
-default.
+(device-support 4.6); these add what its device records, the network map,
+`devices/diagnostics` and `network/health` (hub API 1.11: the network's
+score, each device's weak-link flag) tell besides. Per-device sensors are
+disabled by default.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from datetime import timedelta
 import logging
 from typing import Any
 
+from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
@@ -27,6 +29,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from .const import DOMAIN
 from .entity import HubEntity
 from .hub import ZigbeeRsHub, find_device
+from .net_health import REFRESH_INTERVAL
 from .settings_entities import add_when_supported, has_mqtt
 
 _LOGGER = logging.getLogger(__name__)
@@ -82,6 +85,12 @@ def async_setup_sensors(entry: ConfigEntry, async_add_entities: AddEntitiesCallb
     hub: ZigbeeRsHub = entry.runtime_data
     async_add_entities([DeviceCountSensor(hub, key) for key in COUNTS])
     add_when_supported(entry, async_add_entities, has_mqtt, lambda h: [MqttStatusSensor(h)])
+    add_when_supported(
+        entry,
+        async_add_entities,
+        lambda h: h.net_health.supported,
+        lambda h: [NetworkHealthScoreSensor(h)],
+    )
     listeners: dict[str, list[Callable[[], None]]] = {}
     created: set[str] = set()
     lock = asyncio.Semaphore(1)
@@ -387,3 +396,141 @@ class InterviewResumesSensor(DeviceHealthSensor):
     def native_value(self) -> int | None:
         """The count from the last read."""
         return self._value
+
+
+# `network/health` grades (the score sensor's `grade` attribute).
+GRADES = ["good", "fair", "poor"]
+
+
+class NetworkHealthScoreSensor(HubEntity, SensorEntity):
+    """The network's health score, 100 down, with its grade and reasons (API 1.11)."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, hub: ZigbeeRsHub) -> None:
+        """Sensor of `hub`."""
+        super().__init__(hub, "network_health_score")
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the health; read it again every ten minutes."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self.hub.net_health.add_listener(self._hub_update))
+        self.async_on_remove(async_track_time_interval(self.hass, self._poll, REFRESH_INTERVAL))
+
+    async def _poll(self, _now: Any = None) -> None:
+        await self.hub.net_health.async_refresh()
+
+    @property
+    def available(self) -> bool:
+        """Connected and the health is known."""
+        return self.hub.connected and self.hub.net_health.summary is not None
+
+    @property
+    def native_value(self) -> int | None:
+        """`score`."""
+        score = (self.hub.net_health.summary or {}).get("score")
+        return score if isinstance(score, int) and not isinstance(score, bool) else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """The grade, the reasons' codes and the weak links' names."""
+        s = self.hub.net_health.summary or {}
+        grade = s.get("grade")
+        weak = [
+            ha_device_name(self.hub, d) or d
+            for d, rec in sorted(self.hub.net_health.devices.items())
+            if rec.get("weak_link") is True
+        ]
+        return {
+            "grade": grade if grade in GRADES else None,
+            "reasons": [r.get("code") for r in s.get("reasons") or [] if isinstance(r, dict)],
+            "weak_links": weak[:OFFLINE_LISTED],
+        }
+
+
+@callback
+def async_setup_binary_sensors(entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
+    """A weak-link sensor per Zigbee device, once the hub has `network/health`."""
+    hub: ZigbeeRsHub = entry.runtime_data
+    created: set[str] = set()
+
+    @callback
+    def device_changed(device_id: str) -> None:
+        if device_id not in hub.devices:
+            created.discard(device_id)
+            return
+        if device_id in created or not device_id.startswith("zb:") or not hub.net_health.supported:
+            return
+        created.add(device_id)
+        async_add_entities([WeakLinkSensor(hub, device_id)])
+
+    @callback
+    def every_device() -> None:
+        for device_id in list(hub.devices):
+            device_changed(device_id)
+
+    entry.async_on_unload(hub.add_device_listener(device_changed))
+    # A hub whose NCP session comes up later tells its features later.
+    entry.async_on_unload(hub.settings.add_listener(every_device))
+    every_device()
+
+
+class WeakLinkSensor(BinarySensorEntity):
+    """The hub flags the device's link as weak (`network/health`), with the reasons."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+    _attr_translation_key = "weak_link"
+
+    def __init__(self, hub: ZigbeeRsHub, device_id: str) -> None:
+        """Sensor of hub device `device_id`."""
+        self.hub = hub
+        self.device_id = device_id
+        self._attr_unique_id = f"{device_id}_weak_link"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_id)})
+
+    @property
+    def _rec(self) -> dict[str, Any]:
+        return self.hub.net_health.device(self.device_id) or {}
+
+    @property
+    def available(self) -> bool:
+        """Connected, the hub has the device and the health is known."""
+        return (
+            self.hub.connected
+            and self.device_id in self.hub.devices
+            and self.hub.net_health.summary is not None
+        )
+
+    @property
+    def is_on(self) -> bool:
+        """`weak_link` (off for a device the hub has not heard yet)."""
+        return self._rec.get("weak_link") is True
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Why, and the link over the hub's hours."""
+        r = self._rec
+        return {
+            "reasons": r.get("reasons") or [],
+            "lqi": r.get("lqi"),
+            "rssi": r.get("rssi"),
+            "route_changes_per_day": r.get("route_changes_per_day"),
+            "rejoins": r.get("rejoins"),
+            "failed": r.get("failed"),
+            "sent": r.get("sent"),
+        }
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the health and the connection."""
+        self.async_on_remove(self.hub.net_health.add_listener(self._update))
+        self.async_on_remove(self.hub.add_hub_listener(self._update))
+
+    @callback
+    def _update(self) -> None:
+        if self.hass is not None and self.entity_id:
+            self.async_write_ha_state()

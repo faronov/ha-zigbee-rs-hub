@@ -157,6 +157,32 @@
             "name": "Until"
           }
         }
+      },
+      "weak_link": {
+        "name": "Weak link",
+        "state_attributes": {
+          "reasons": {
+            "name": "Reasons"
+          },
+          "lqi": {
+            "name": "Link quality"
+          },
+          "rssi": {
+            "name": "RSSI"
+          },
+          "route_changes_per_day": {
+            "name": "Route changes a day"
+          },
+          "rejoins": {
+            "name": "Rejoins"
+          },
+          "failed": {
+            "name": "Not delivered"
+          },
+          "sent": {
+            "name": "Sent"
+          }
+        }
       }
     },
     "button": {
@@ -469,6 +495,25 @@
           },
           "last_error": {
             "name": "Last error"
+          }
+        }
+      },
+      "network_health_score": {
+        "name": "Network health score",
+        "state_attributes": {
+          "grade": {
+            "name": "Grade",
+            "state": {
+              "good": "Good",
+              "fair": "Fair",
+              "poor": "Poor"
+            }
+          },
+          "reasons": {
+            "name": "Reasons"
+          },
+          "weak_links": {
+            "name": "Weak links"
           }
         }
       }

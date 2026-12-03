@@ -10,6 +10,8 @@ the hub firmware each version needs.
 
 ## Unreleased
 
+For the next hub release (API 1.11); older hubs keep working without it.
+
 - **Lite edition hubs** (HamGeek HMG-01 Plus, `zrh-lite`, `zrh-lite-znp`;
   hub firmware after 0.5.0, on the lite safeboot table): the **Hub
   firmware** entity updates them through their updater as it does the
@@ -37,6 +39,14 @@ the hub firmware each version needs.
 - The **Catalog version** sensor's attributes and the entry's diagnostics
   show the mode, who downloads, the space used, stale shards and the hub's
   own last check and error.
+- **Network health** (hub API 1.11, `network/health`): the hub device's
+  **Network health score** (100 down; its grade, reasons and the weak
+  links as attributes) and per Zigbee device a **Weak link** binary
+  sensor (diagnostic, disabled by default; the reasons, LQI, RSSI, route
+  changes a day, rejoins and failed requests as attributes). Read on
+  connect, every ten minutes and after a device joins or goes; the hub's
+  `health` events update them at once. The entry's diagnostics include the
+  network's health.
 
 ## 0.10.0 (2026-12-03)
 

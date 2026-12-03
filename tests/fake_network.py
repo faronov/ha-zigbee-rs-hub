@@ -48,6 +48,39 @@ ENDPOINTS = {
 }
 
 
+def health_report() -> dict[str, Any]:
+    """`network/health`: the remote is a weak link (low LQI), the others are fine."""
+
+    def dev(dev_id: str, lqi: int, reasons: list[str]) -> dict[str, Any]:
+        return {
+            "device": dev_id,
+            "nwk": NWK[dev_id],
+            "tracked": True,
+            "lqi": lqi,
+            "rssi": -90 if reasons else -60,
+            "route_changes_per_day": 0,
+            "rejoins": 1 if reasons else 0,
+            "sent": 4,
+            "failed": 0,
+            "weak_link": bool(reasons),
+            "reasons": reasons,
+        }
+
+    return {
+        "time": 4000.0,
+        "hours": 24,
+        "score": 92,
+        "grade": "good",
+        "reasons": [{"code": "weak_links", "penalty": 8, "value": 1}],
+        "network": {"devices": 3, "weak_links": 1},
+        "devices": [
+            dev(LIGHT_DEV, 210, []),
+            dev(REMOTE_DEV, 60, ["low_lqi", "low_rssi"]),
+            dev(SENSOR_DEV, 150, []),
+        ],
+    }
+
+
 def topology_map() -> dict[str, Any]:
     """A map: the light routes, the remote is the light's child, the sensor the coordinator's."""
     return {
@@ -176,6 +209,10 @@ class NetworkFakeHub(FakeHub):
         self.sleepy: set[str] = {REMOTE_DEV, SENSOR_DEV}
         # Bind requests the device refuses: (device, cluster) → status.
         self.bind_errors: dict[tuple[str, int], str] = {}
+        # `network/health` (with `health` in `maintenance`): the summary and
+        # the devices, answered in pages of `health_page`.
+        self.health: dict[str, Any] = health_report()
+        self.health_page = 2
 
     async def _answer(
         self, ws: web.WebSocketResponse, subs: dict[int, set[str]], req: dict[str, Any]
@@ -203,6 +240,19 @@ class NetworkFakeHub(FakeHub):
             await super()._answer(_InfoProxy(ws, {"maintenance": self.maintenance}), subs, req)
         elif kind == "network/topology" and "topology" in self.maintenance:
             await self._topology(ws, req, ok)
+        elif kind == "network/health" and "health" in self.maintenance:
+            devs = self.health["devices"]
+            start = int(req.get("offset") or 0)
+            end = min(start + self.health_page, len(devs))
+            await ok(
+                dict(
+                    self.health,
+                    devices=devs[start:end],
+                    offset=start,
+                    total=len(devs),
+                    next=end if end < len(devs) else None,
+                )
+            )
         elif kind == "network/job/result":
             if self.topology is None:
                 await err("not_found", "no kept result")

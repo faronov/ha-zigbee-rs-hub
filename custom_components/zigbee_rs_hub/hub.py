@@ -27,6 +27,7 @@ from .const import COMMAND_TIMEOUT, CONF_PATH, CONF_SYNC_TIME_ZONE, DEFAULT_PATH
 from .crash import CrashReports
 from .hub_settings import HubSettings
 from .monitor import HubMonitor
+from .net_health import NetworkHealth
 from .ota import OtaIndex, OtaStreams
 from .time_zone import posix_tz, zone_name
 from .topology import TopologyMap
@@ -160,6 +161,8 @@ class ZigbeeRsHub:
         self._device_listeners: list[Callable[[str], None]] = []
         self.settings = HubSettings(self)
         self.topology = TopologyMap(self)
+        # Each device's link and the network's score (API 1.11).
+        self.net_health = NetworkHealth(self)
         # Every subscription event, for the backups' change detection.
         self._topic_listeners: list[EventListener] = []
         self.backups = BackupManager(hass, self)
@@ -243,6 +246,7 @@ class ZigbeeRsHub:
             await self.catalog.async_connected(client)
             await self.settings.async_connected(client)
             await self.topology.async_connected(client)
+            await self.net_health.async_connected(client)
         except TimeoutError as err:
             await client.close()
             self.client = None
@@ -303,6 +307,7 @@ class ZigbeeRsHub:
         """Close the connection for good."""
         self._stopping = True
         self.connected = False
+        self.net_health.stop()
         if self.client is not None:
             await self.client.close()
 
@@ -317,6 +322,8 @@ class ZigbeeRsHub:
             except Exception:
                 _LOGGER.exception("Error in a listener of hub event %s", event.get("topic"))
         topic = event.get("topic")
+        if topic in ("device_added", "device_removed"):
+            self.net_health.on_event(event)
         if topic == "snapshot":
             self._apply_snapshot(event)
             self._snapshot.set()
@@ -358,6 +365,8 @@ class ZigbeeRsHub:
         elif topic == "permit_join":
             self._set_permit_join(event.get("remaining_s"))
             self._notify_hub()
+        elif topic == "health":
+            self.net_health.on_event(event)
         elif topic == "network_state":
             self.network["state"] = event.get("state")
             self._notify_hub()

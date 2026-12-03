@@ -193,3 +193,71 @@ async def test_hub_without_maps(
         )
     assert not fake_hub.calls("network/topology")
     await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_network_health_score_and_weak_links(
+    hass: HomeAssistant, fake_hub: NetworkFakeHub, config_entry: MockConfigEntry
+) -> None:
+    """`network/health` (API 1.11): the hub's score sensor, and per device a
+    weak-link binary sensor (disabled by default) that `health` events
+    update at once."""
+    fake_hub.maintenance.append("health")
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    # All pages were read.
+    assert [c.get("offset") for c in fake_hub.calls("network/health")] == [0, 2]
+    score = hub_state(hass, config_entry, "sensor", "network_health_score")
+    assert score.state == "92"
+    assert score.attributes["grade"] == "good"
+    assert score.attributes["reasons"] == ["weak_links"]
+    assert score.attributes["weak_links"] == ["Remote"]
+
+    reg = er.async_get(hass)
+    uid = f"{REMOTE_DEV}_weak_link"
+    entity_id = reg.async_get_entity_id("binary_sensor", DOMAIN, uid)
+    assert entity_id is not None
+    assert reg.async_get(entity_id).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    for dev_id in (LIGHT_DEV, SENSOR_DEV):
+        assert reg.async_get_entity_id("binary_sensor", DOMAIN, f"{dev_id}_weak_link")
+    assert reg.async_get_entity_id("binary_sensor", DOMAIN, "grp:0001_weak_link") is None
+    reg.async_update_entity(entity_id, disabled_by=None)
+    await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    weak = hass.states.get(entity_id)
+    assert weak.state == "on"
+    assert weak.attributes["reasons"] == ["low_lqi", "low_rssi"]
+    assert (weak.attributes["lqi"], weak.attributes["rssi"]) == (60, -90)
+
+    # The hub's events: the link recovered, the score moved.
+    event = {"topic": "health", "device": REMOTE_DEV, "weak_link": False, "reasons": [], "lqi": 120}
+    await fake_hub.push("network", event)
+    await wait_for(hass, lambda: hass.states.get(entity_id).state == "off")
+    assert hass.states.get(entity_id).attributes["lqi"] == 120
+    await fake_hub.push(
+        "network", {"topic": "health", "score": 100, "grade": "good", "reasons": []}
+    )
+    await wait_for(
+        hass,
+        lambda: hub_state(hass, config_entry, "sensor", "network_health_score").state == "100",
+    )
+    assert (
+        hub_state(hass, config_entry, "sensor", "network_health_score").attributes["weak_links"]
+        == []
+    )
+
+    diag = await async_get_config_entry_diagnostics(hass, config_entry)
+    assert diag["network_health"]["score"] == 100
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_no_health_entities_before_api_1_11(
+    hass: HomeAssistant, fake_hub: NetworkFakeHub, setup_entry: MockConfigEntry
+) -> None:
+    reg = er.async_get(hass)
+    assert reg.async_get_entity_id("binary_sensor", DOMAIN, f"{REMOTE_DEV}_weak_link") is None
+    assert (
+        reg.async_get_entity_id("sensor", DOMAIN, f"{setup_entry.entry_id}_network_health_score")
+        is None
+    )
+    assert not fake_hub.calls("network/health")

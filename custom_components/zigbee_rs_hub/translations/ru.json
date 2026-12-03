@@ -157,6 +157,32 @@
             "name": "До"
           }
         }
+      },
+      "weak_link": {
+        "name": "Слабая связь",
+        "state_attributes": {
+          "reasons": {
+            "name": "Причины"
+          },
+          "lqi": {
+            "name": "Качество связи"
+          },
+          "rssi": {
+            "name": "RSSI"
+          },
+          "route_changes_per_day": {
+            "name": "Смен маршрута в день"
+          },
+          "rejoins": {
+            "name": "Переподключения"
+          },
+          "failed": {
+            "name": "Не доставлено"
+          },
+          "sent": {
+            "name": "Отправлено"
+          }
+        }
       }
     },
     "button": {
@@ -469,6 +495,25 @@
           },
           "last_error": {
             "name": "Последняя ошибка"
+          }
+        }
+      },
+      "network_health_score": {
+        "name": "Оценка здоровья сети",
+        "state_attributes": {
+          "grade": {
+            "name": "Оценка",
+            "state": {
+              "good": "Хорошо",
+              "fair": "Удовлетворительно",
+              "poor": "Плохо"
+            }
+          },
+          "reasons": {
+            "name": "Причины"
+          },
+          "weak_links": {
+            "name": "Слабые связи"
           }
         }
       }

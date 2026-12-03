@@ -101,6 +101,22 @@ async def test_e2e_health_and_settings(hass: HomeAssistant, sim_devices: Hubctl)
     assert rssi.disabled_by is er.RegistryEntryDisabler.INTEGRATION
     assert reg.async_get_entity_id("sensor", DOMAIN, f"{PLUG1}_network_address")
 
+    # Network health (hub API 1.11): the score, a weak-link sensor per device.
+    if "health" in (hub.info.get("maintenance") or []):
+        await _wait(hass, lambda: _hub_entity(hass, entry, "sensor", "network_health_score"))
+        score = _hub_entity(hass, entry, "sensor", "network_health_score")
+
+        def scored() -> bool:
+            return hass.states.get(score).state.isdigit()
+
+        await _wait(hass, scored)
+        assert hass.states.get(score).attributes["grade"] in ("good", "fair", "poor")
+        for dev in (PLUG1, PLUG2, SENSOR):
+            weak = reg.async_get_entity_id("binary_sensor", DOMAIN, f"{dev}_weak_link")
+            assert reg.async_get(weak).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+        # Read again once the devices joined.
+        await _wait(hass, lambda: set(hub.net_health.devices) >= {PLUG1, PLUG2, SENSOR})
+
     # The network map (the simulated routers do not answer Mgmt_Lqi_req).
     result = await _call(hass, "scan_topology", {"routes": False})
     nodes = {n["nwk"]: n for n in result["nodes"]}
