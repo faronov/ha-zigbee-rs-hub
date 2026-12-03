@@ -7,8 +7,9 @@ installing calls `ota/start`. The hub downloads nothing itself: a newer
 image in the provider index the hub names (Koenkk/zigbee-OTA by default)
 is downloaded by Home Assistant at install time and checked; a hub with
 an image store (8 MB) gets it uploaded, a hub without one gets it
-streamed: Home Assistant serves the blocks while the device downloads.
-The 4 MB images have no OTA server (no `ota` in hub/info): no entities.
+streamed: Home Assistant serves the blocks while the device downloads
+(the 4 MB Thread BR images and the lite edition). A hub without an OTA
+server (no `ota` in hub/info: the 4 MB images up to 0.5.0) has no entities.
 The hub's own firmware and its NCP's are entities of firmware.py.
 """
 

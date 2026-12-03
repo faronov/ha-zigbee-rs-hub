@@ -12,6 +12,11 @@ the hub firmware each version needs.
 
 For the next hub release (API 1.11); older hubs keep working without it.
 
+- **Device firmware on 4 MB hubs:** the 4 MB Thread BR images after hub
+  0.5.0 have the Zigbee OTA server without an image store, so their
+  devices get **update** entities: Home Assistant streams the image while
+  the device downloads, as for the lite edition. No code change was
+  needed.
 - **Device pictures:** the **Picture** entity is no longer a diagnostic
   one, so the device page shows it near the top with the device's other
   entities instead of at the bottom under *Diagnostic*. Home Assistant's
