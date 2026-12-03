@@ -52,13 +52,14 @@ has, and the integration maps them 1:1 onto HA platforms.
   default; fetched daily by Home Assistant, not by the hub) counts as the
   latest version: Install downloads it and checks its SHA-512, then
   uploads it (hubs with an image store: the 8 MB images) or **streams** it
-  (a hub built without the store: Home Assistant serves the blocks while
+  (a hub built without the store: the 4 MB Thread BR images and the lite
+  edition; Home Assistant serves the blocks while
   the device downloads; the file is kept in `.storage/zigbee_rs_hub_ota/`
   until the update is done and offered again after any reconnect, so a
   hub or HA restart does not lose the download). Images can also be given
   from the hub's web UI (Updates tab) or with `hubctl ota-upload` /
-  `ota-stream`. The 4 MB images have no Zigbee OTA (no `ota` in
-  `hub/info`): no update entities.
+  `ota-stream`. The 4 MB images up to hub 0.5.0 have no Zigbee OTA (no
+  `ota` in `hub/info`): no update entities.
 - **Backups of the network in Home Assistant**: the hub's Open ZigBee
   Coordinator Backup **with the keys** (`network/backup`: network key,
   Trust Center and device link keys, frame counters, devices and the hub's
