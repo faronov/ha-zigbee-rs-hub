@@ -15,7 +15,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.util import dt as dt_util
 
-from . import ZigbeeRsHubConfigEntry
+from . import ZigbeeRsHubConfigEntry, health
 from .entity import HubEntity, ZigbeeRsEntity, enum_or_none, hub_device_info, setup_platform
 from .hub import ZigbeeRsHub
 
@@ -45,6 +45,7 @@ async def async_setup_entry(
     if hub.supports_network:
         async_add_entities([PermitJoinSensor(hub)])
     setup_platform(entry, "binary_sensor", async_add_entities, ZigbeeRsBinarySensor)
+    health.async_setup_binary_sensors(entry, async_add_entities)
 
 
 class ZigbeeRsBinarySensor(ZigbeeRsEntity, BinarySensorEntity):

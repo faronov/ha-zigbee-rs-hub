@@ -259,6 +259,17 @@ has, and the integration maps them 1:1 onto HA platforms.
   and returns it as the action's response; the last map is kept for the
   entry diagnostics and the Parent sensors, also when another client (the
   web UI's network map) ran it. Drawing the map in HA is not part of this.
+  With hub API 1.11 (`network/health`) the hub device also has **Network
+  health score** (100 down, with its `grade` — `good`, `fair`, `poor` —,
+  the `reasons` and the devices that are weak links as attributes), and
+  each Zigbee device a **Weak link** binary sensor (a problem sensor:
+  on while the hub flags its link — a low average LQI or RSSI, frequent
+  route changes, failed deliveries, rejoins —, the `reasons`, LQI, RSSI,
+  route changes a day, rejoins and failed requests as attributes;
+  diagnostic, disabled by default). Both are read on connect, every ten
+  minutes while either is enabled and after a device joins or goes, and
+  follow the hub's `health`
+  events at once.
 - **Bindings and groups** (API 1.3 hubs): `zigbee_rs_hub.bind` /
   `unbind` (source device, its endpoint — by default the first with all
   the clusters, client clusters first —, `clusters` as numbers, `0x…` or
@@ -412,7 +423,9 @@ has, and the integration maps them 1:1 onto HA platforms.
   fix: force the removal, or keep the device); the hub's storage (hub API
   1.10, `hub/system` `store` at every connection and every 5 minutes, and
   the `store` event):
-  **almost full** (from 80 %, a warning), **full** (an error: new devices
+  **almost full** (from 80 %, a warning, until the fill is below 75 %:
+  the hub's own state from API 1.11, before then kept by the integration),
+  **full** (an error: new devices
   are not saved, gone after the hub restarts) or **not opened** (an error
   with the hub's reason: the hub runs from RAM, devices paired now are lost
   at its restart; Permit join is refused with a clear error until then,
@@ -501,6 +514,7 @@ What needs which hub firmware:
 | Crash reports (a repair issue per crash with its report, saving the report and core dump, Report on GitHub, `save_crash_report`) | 0.5.0 (API 1.7, `hub/crash`); before, the reset-reason crash issue |
 | `add_install_code` (EmberZNet and Z-Stack radios; not the zigbee-rs NCP yet) | 0.5.0 (API 1.10, maintenance feature `install_codes`) |
 | Storage repairs (almost full, full, not opened), Permit join refused without storage (**Pair without storage**) | 0.5.0 (API 1.10, `hub/system` `store.state`) |
+| Network health score sensor, Weak link binary sensors | the next hub release (API 1.11, maintenance feature `health`) |
 
 Use the newest hub release with the newest integration; the end-to-end
 tests run against the hub releases in the `e2e` job's matrix of
@@ -592,6 +606,7 @@ From then on HACS tracks the installed version.
 | HA service call | `entities/command {uid, command, params}` with HA's service and parameter names (`turn_on {brightness, transition, color_temp_kelvin, xy_color, hs_color}`, `set_value {value}`, `select_option {option}`, `press`, `set_temperature`, `set_cover_position`, …); hub errors become `HomeAssistantError` |
 | `network/permit_join` | Permit join button (254 s, Green Power included) and the `permit_join` service |
 | API 1.10: `hub/system` `store` (`state`: `ok`, `almost_full`, `full`, `unavailable` with `error`; `used_bytes`, `capacity_bytes`, `fill_pct`, `refused`), event `store` (topic `network`); `network/permit_join` error `store_unavailable`, `confirm_unsaved` | repair issues `store_almost_full` (warning), `store_full`, `store_unavailable` (errors; gone at `ok`); Permit join's translated error, the `permit_join` service's `confirm_unsaved`; `store` in the entry's diagnostics |
+| API 1.11: `network/health` (`score`, `grade`, `reasons`, `devices` [{`weak_link`, `reasons`, `lqi`, `rssi`, …}], in pages: `next`), event `health` (topic `network`); maintenance feature `health` | Network health score sensor, a Weak link binary sensor per Zigbee device; `network_health` in the entry's diagnostics |
 | API 1.10: `network/install_code/add`, `network/permit_join {install_code_only}`; maintenance features `install_codes`, `install_code_only` | `add_install_code` service (the hub reads and checks the code or QR text; its refusal is a validation error with the hub's reason), then permit join |
 | `devices/remove`, `devices/reinterview`, `devices/reconfigure`, `devices/diagnostics` | Delete device, services, device diagnostics |
 | API 1.6: `devices/remove` answers `removed`, `removing` (`deadline`) or the error `remove_failed`; `force`, `cancel`; event `device_removal` (`removed`, `remove_failed` with `reason` and `message`, `cancelled`); device record `removal`, `removal_since`, `removal_deadline`, `removal_reason`, `removal_message` | Delete device keeps a device that has not left yet; repair issues `removal_pending` and `removal_failed` (fix: `force` or `cancel`); `remove_device` service |

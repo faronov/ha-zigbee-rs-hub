@@ -119,6 +119,7 @@ class HubSettings:
                 self.hub.info["maintenance"] = info["maintenance"]
                 await self._load(client)
                 await self.hub.topology.async_connected(client)
+                await self.hub.net_health.async_connected(client)
                 return
 
     async def _load(self, client: HubClient) -> None:

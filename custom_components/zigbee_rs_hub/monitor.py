@@ -176,9 +176,10 @@ def _local(when: datetime | None) -> str:
 def store_state(store: dict[str, Any], was: str | None) -> Any:
     """`hub/system` `store.state` with the hub's hysteresis, as its `store` event has it.
 
-    `hub/system` says `ok` below 80 %; the event goes back to `ok` only
-    below 75 %: `ok` from 75 % up after `almost_full` or `full` is still
-    `almost_full`.
+    Before hub API 1.11 `hub/system` says `ok` below 80 %; the event goes
+    back to `ok` only below 75 %: `ok` from 75 % up after `almost_full` or
+    `full` is still `almost_full`. From 1.11 the hub reports the announced
+    state itself (and its own `ok` after a fill between 75 and 80 % counts).
     """
     state = store.get("state")
     fill = store.get("fill_pct")
@@ -932,7 +933,8 @@ class HubMonitor:
 
         A `store` event since then is newer than the answer's state: the
         event's state stays, the answer gives the bytes. Else the answer's
-        state counts, with the hub's hysteresis from the state before (none
+        state counts: from hub API 1.11 as it is (the hub's own announced
+        state), before with the hub's hysteresis from the state before (none
         after the hub restarted: its `boot_id` changed).
         """
         store = system.get("store")
@@ -949,7 +951,7 @@ class HubMonitor:
                 store["error"] = self.store.get("error", store.get("error"))
             else:
                 store.pop("error", None)
-        else:
+        elif not self.hub.store_state_announced:
             was = None if restarted else (self.store or {}).get("state")
             store = {**store, "state": store_state(store, was)}
         self._check_store(store)

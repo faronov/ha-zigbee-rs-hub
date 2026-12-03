@@ -41,6 +41,9 @@
       },
       "last_backup": {
         "default": "mdi:archive-clock"
+      },
+      "network_health_score": {
+        "default": "mdi:heart-pulse"
       }
     },
     "switch": {
@@ -65,6 +68,14 @@
       },
       "ncp_log_level": {
         "default": "mdi:text-box-search"
+      }
+    },
+    "binary_sensor": {
+      "weak_link": {
+        "default": "mdi:signal-cellular-3",
+        "state": {
+          "on": "mdi:signal-cellular-1"
+        }
       }
     }
   },

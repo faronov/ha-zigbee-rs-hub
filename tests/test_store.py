@@ -226,6 +226,23 @@ async def test_store_state_without_an_event_is_read_periodically(
     assert await hass.config_entries.async_unload(config_entry.entry_id)
 
 
+async def test_a_hub_with_api_1_11_reports_the_announced_state_itself(
+    hass: HomeAssistant, fake_hub: StoreHub, config_entry: MockConfigEntry
+) -> None:
+    fake_hub.api_version = "1.11"
+    fake_hub.store = store("almost_full", 85)
+    await setup(hass, config_entry)
+    await wait_for(hass, lambda: store_issues(hass, config_entry) == ["store_almost_full"])
+
+    # Away while the fill went below 75 % and back up to 77 %: the hub says
+    # `ok` (its hysteresis ended), not overridden by the state before.
+    fake_hub.store = store("ok", 77)
+    await reconnect(hass, fake_hub, config_entry)
+    await wait_for(hass, lambda: store_issues(hass, config_entry) == [])
+    assert config_entry.runtime_data.monitor.store["state"] == "ok"
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+
+
 async def test_an_older_hub_system_answer_does_not_undo_a_store_event(
     hass: HomeAssistant, fake_hub: StoreHub, config_entry: MockConfigEntry
 ) -> None:
