@@ -3,9 +3,9 @@
 The hub keeps each device's link over the last hours and a score of the
 network (docs/network-health.md); this keeps the last answer for the
 hub-level score sensor and the per-device weak-link binary sensors. It is
-read on connect, every ten minutes and shortly after a device joins or
-goes; the `health` events (topic `network`) update a device's flag or the
-score at once.
+read on connect, every ten minutes while any of them is enabled and
+shortly after a device joins or goes; the `health` events (topic
+`network`) update a device's flag or the score at once.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import logging
 from typing import Any
 
 from homeassistant.core import CALLBACK_TYPE, callback
-from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 
 from .api import HubClient, HubError
 from .const import DOMAIN
@@ -41,6 +41,7 @@ class NetworkHealth:
         self.devices: dict[str, dict[str, Any]] = {}
         self._listeners: list[Callable[[], None]] = []
         self._soon: CALLBACK_TYPE | None = None
+        self._poll: CALLBACK_TYPE | None = None
 
     @property
     def supported(self) -> bool:
@@ -49,9 +50,31 @@ class NetworkHealth:
 
     @callback
     def add_listener(self, cb: Callable[[], None]) -> Callable[[], None]:
-        """`cb` runs when the health changes."""
+        """`cb` runs when the health changes.
+
+        While any listens (an entity is enabled), the health is read every
+        ten minutes.
+        """
         self._listeners.append(cb)
-        return lambda: self._listeners.remove(cb)
+        if self._poll is None:
+            self._poll = async_track_time_interval(self.hub.hass, self._interval, REFRESH_INTERVAL)
+
+        @callback
+        def remove() -> None:
+            self._listeners.remove(cb)
+            if not self._listeners:
+                self._stop_poll()
+
+        return remove
+
+    async def _interval(self, _now: Any) -> None:
+        await self.async_refresh()
+
+    @callback
+    def _stop_poll(self) -> None:
+        if self._poll is not None:
+            self._poll()
+            self._poll = None
 
     @callback
     def _notify(self) -> None:
@@ -64,7 +87,7 @@ class NetworkHealth:
             await self._read(client)
 
     async def async_refresh(self) -> None:
-        """Read it again (the score sensor's interval)."""
+        """Read it again (every ten minutes, or after a device joined or went)."""
         client = self.hub.client
         if self.supported and client is not None and self.hub.connected:
             await self._read(client)
@@ -100,6 +123,7 @@ class NetworkHealth:
         if self._soon is not None:
             self._soon()
             self._soon = None
+        self._stop_poll()
 
     @callback
     def _refresh_soon(self) -> None:

@@ -29,7 +29,6 @@ from homeassistant.helpers.event import async_track_time_interval
 from .const import DOMAIN
 from .entity import HubEntity
 from .hub import ZigbeeRsHub, find_device
-from .net_health import REFRESH_INTERVAL
 from .settings_entities import add_when_supported, has_mqtt
 
 _LOGGER = logging.getLogger(__name__)
@@ -413,13 +412,9 @@ class NetworkHealthScoreSensor(HubEntity, SensorEntity):
         super().__init__(hub, "network_health_score")
 
     async def async_added_to_hass(self) -> None:
-        """Follow the health; read it again every ten minutes."""
+        """Follow the health (read every ten minutes while it is followed)."""
         await super().async_added_to_hass()
         self.async_on_remove(self.hub.net_health.add_listener(self._hub_update))
-        self.async_on_remove(async_track_time_interval(self.hass, self._poll, REFRESH_INTERVAL))
-
-    async def _poll(self, _now: Any = None) -> None:
-        await self.hub.net_health.async_refresh()
 
     @property
     def available(self) -> bool:

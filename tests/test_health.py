@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
+from datetime import timedelta
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.zigbee_rs_hub.const import DOMAIN
 from custom_components.zigbee_rs_hub.diagnostics import async_get_config_entry_diagnostics
@@ -14,6 +15,7 @@ from homeassistant.const import STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from .fake_hub import LIGHT_DEV, REMOTE_DEV, SENSOR_DEV, device
 from .fake_network import NWK, NetworkFakeHub
@@ -248,6 +250,39 @@ async def test_network_health_score_and_weak_links(
 
     diag = await async_get_config_entry_diagnostics(hass, config_entry)
     assert diag["network_health"]["score"] == 100
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_weak_links_alone_keep_the_health_read(
+    hass: HomeAssistant, fake_hub: NetworkFakeHub, config_entry: MockConfigEntry
+) -> None:
+    """The ten-minute read follows any enabled health entity: a weak-link
+    sensor without the score sensor, none without either."""
+    fake_hub.maintenance.append("health")
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    reg = er.async_get(hass)
+    score = reg.async_get_entity_id(
+        "sensor", DOMAIN, f"{config_entry.entry_id}_network_health_score"
+    )
+    weak = reg.async_get_entity_id("binary_sensor", DOMAIN, f"{REMOTE_DEV}_weak_link")
+    reg.async_update_entity(score, disabled_by=er.RegistryEntryDisabler.USER)
+    reg.async_update_entity(weak, disabled_by=None)
+    await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    async def reads_later(minutes: int) -> int:
+        n = len(fake_hub.calls("network/health"))
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=minutes))
+        await hass.async_block_till_done()
+        return len(fake_hub.calls("network/health")) - n
+
+    assert await reads_later(11) > 0
+    reg.async_update_entity(weak, disabled_by=er.RegistryEntryDisabler.USER)
+    await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert await reads_later(22) == 0
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 

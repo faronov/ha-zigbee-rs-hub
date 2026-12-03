@@ -195,6 +195,11 @@ class ZigbeeRsHub:
         return api_at_least(self.info.get("api_version"), 1, 6)
 
     @property
+    def store_state_announced(self) -> bool:
+        """API 1.11: `hub/system` `store.state` is the state the `store` events announced."""
+        return api_at_least(self.info.get("api_version"), 1, 11)
+
+    @property
     def ota_store(self) -> bool:
         """The hub stores uploaded images (8 MB); else images are streamed."""
         return self.supports_ota and self.info["ota"].get("store") is not False

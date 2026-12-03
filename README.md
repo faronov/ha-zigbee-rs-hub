@@ -267,7 +267,8 @@ has, and the integration maps them 1:1 onto HA platforms.
   route changes, failed deliveries, rejoins —, the `reasons`, LQI, RSSI,
   route changes a day, rejoins and failed requests as attributes;
   diagnostic, disabled by default). Both are read on connect, every ten
-  minutes and after a device joins or goes, and follow the hub's `health`
+  minutes while either is enabled and after a device joins or goes, and
+  follow the hub's `health`
   events at once.
 - **Bindings and groups** (API 1.3 hubs): `zigbee_rs_hub.bind` /
   `unbind` (source device, its endpoint — by default the first with all
@@ -422,7 +423,9 @@ has, and the integration maps them 1:1 onto HA platforms.
   fix: force the removal, or keep the device); the hub's storage (hub API
   1.10, `hub/system` `store` at every connection and every 5 minutes, and
   the `store` event):
-  **almost full** (from 80 %, a warning), **full** (an error: new devices
+  **almost full** (from 80 %, a warning, until the fill is below 75 %:
+  the hub's own state from API 1.11, before then kept by the integration),
+  **full** (an error: new devices
   are not saved, gone after the hub restarts) or **not opened** (an error
   with the hub's reason: the hub runs from RAM, devices paired now are lost
   at its restart; Permit join is refused with a clear error until then,
