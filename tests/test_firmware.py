@@ -374,7 +374,13 @@ async def test_the_first_update_of_a_dongle_needs_the_option(
     assert not fake_hub.calls("firmware/begin")
 
     flow = await hass.config_entries.options.async_init(config_entry.entry_id)
-    assert flow["menu_options"] == ["time_zone", "backups", "device_pictures", "hub_firmware"]
+    assert flow["menu_options"] == [
+        "time_zone",
+        "backups",
+        "device_pictures",
+        "catalog",
+        "hub_firmware",
+    ]
     flow = await hass.config_entries.options.async_configure(
         flow["flow_id"], {"next_step_id": "hub_firmware"}
     )

@@ -38,6 +38,7 @@ from .const import (
     CONF_BACKUP_INTERVAL,
     CONF_BACKUP_KEEP,
     CONF_BACKUP_ON_CHANGE,
+    CONF_CATALOG_ASSIST,
     CONF_DEVICE_PICTURES,
     CONF_PATH,
     CONF_REPLACE_STOCK,
@@ -299,11 +300,11 @@ class ZigbeeRsHubOptionsFlow(OptionsFlow):
         )
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """The menu: time zone, backups and device pictures; the MQTT bridge and the hub firmware where the hub has them."""
+        """The menu: time zone, backups, device pictures and the catalog; the MQTT bridge and the hub firmware where the hub has them."""
         menu = ["time_zone"]
         if self._mqtt_hub() is not None:
             menu.append("mqtt")
-        menu.extend(["backups", "device_pictures"])
+        menu.extend(["backups", "device_pictures", "catalog"])
         if self._firmware_hub() is not None:
             menu.append("hub_firmware")
         return self.async_show_menu(step_id="init", menu_options=menu)
@@ -358,6 +359,18 @@ class ZigbeeRsHubOptionsFlow(OptionsFlow):
         return self.async_show_form(
             step_id="device_pictures",
             data_schema=vol.Schema({vol.Required(CONF_DEVICE_PICTURES, default=current): bool}),
+        )
+
+    async def async_step_catalog(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Whether the integration fetches catalog files for the hub in the background."""
+        if user_input is not None:
+            return self._save(user_input)
+        current = self.config_entry.options.get(CONF_CATALOG_ASSIST, True)
+        return self.async_show_form(
+            step_id="catalog",
+            data_schema=vol.Schema({vol.Required(CONF_CATALOG_ASSIST, default=current): bool}),
         )
 
     async def async_step_hub_firmware(

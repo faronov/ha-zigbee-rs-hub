@@ -78,9 +78,16 @@ ATTR_FORCE: Final = "force"
 ATTR_CANCEL: Final = "cancel"
 ATTR_BASE_URL: Final = "base_url"
 
-# Definitions catalog (device-support 9.3/9.4): the hub downloads nothing;
-# the integration fetches the signed release files and uploads them.
+# Definitions catalog (device-support 9.3/9.4/9.6): for a hub that does not
+# download it itself (no TLS: the 4 MB S3, the lite edition, the SLZB-06;
+# hubs before API 1.11) the integration fetches the signed release files and
+# uploads them, in the background unless the option is off.
 CATALOG_DEFAULT_BASE: Final = "https://faronov.github.io/zigbee-rs-definitions/latest"
+# Option: fetch catalog files for the hub automatically (default on).
+CONF_CATALOG_ASSIST: Final = "catalog_assist"
+# A hub that downloads itself but has not managed for this long (with an
+# error): the integration fetches for it (the hub may have no route out).
+CATALOG_SELF_FETCH_STALE: Final = timedelta(hours=36)
 # Decoded bytes per `catalog/upload_chunk`: the most the hub accepts (without
 # PSRAM it holds the frame, the parsed request and the decoded bytes at once).
 CATALOG_CHUNK: Final = 4 * 1024

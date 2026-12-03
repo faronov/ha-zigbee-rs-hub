@@ -575,7 +575,7 @@ async def test_backup_options(
     await hass.async_block_till_done()
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
     # Not a Dongle Max: no hub firmware entry in the menu.
-    assert result["menu_options"] == ["time_zone", "backups", "device_pictures"]
+    assert result["menu_options"] == ["time_zone", "backups", "device_pictures", "catalog"]
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "backups"}
     )

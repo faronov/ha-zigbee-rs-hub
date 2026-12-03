@@ -87,6 +87,12 @@ class FakeCatalog:
         self.forced: list[bool] = []
         # Close the connection after storing this many more chunks, unanswered.
         self.drop_after_chunks: int | None = None
+        # API 1.11: `catalog/mode/get` (None: a hub before 1.11), the hub's
+        # own download (`sync`), stale shards, `catalog/update` requests.
+        self.mode: dict[str, Any] | None = None
+        self.sync: dict[str, Any] | None = None
+        self.stale: list[int] = []
+        self.updates = 0
 
     def install(self, release: dict[str, bytes]) -> None:
         """As if `release` had been installed completely."""
@@ -146,6 +152,15 @@ class FakeCatalog:
             "slot_size": 262144,
             "config": dict(self.config),
             "warnings": [],
+            **(
+                {}
+                if self.mode is None
+                else {
+                    "mode": dict(self.mode),
+                    "sync": dict(self.sync or {"self_fetch": False}),
+                    "stale": list(self.stale),
+                }
+            ),
         }
 
     def chunk(self, req: dict[str, Any]) -> tuple[str | None, Any]:
@@ -208,6 +223,7 @@ class FakeCatalog:
             return "verification_failed", f"shard {n}: SHA-256", None
         devices = [m["device"] for m in self.missing if n in m["shards"]]
         self.missing = [m for m in self.missing if n not in m["shards"]]
+        self.stale = [s for s in self.stale if s != n]
         self.local += len(devices)
         r = {"definitions": [f"def-{d}" for d in devices], "skipped": [], "devices": devices}
         return None, r, {"topic": "definition_fetched", **r}
@@ -931,6 +947,12 @@ class FakeHub:
         elif kind == "catalog/abort":
             cat.upload = None
             await ok(None)
+        elif kind == "catalog/update" and cat.mode is not None:
+            if not cat.mode.get("self_fetch"):
+                await err("unsupported", "this hub does not download the catalog itself")
+                return
+            cat.updates += 1
+            await ok({"started": True, "sync": dict(cat.sync or {})})
         elif kind == "definitions/fetch":
             shards = next(
                 (m["shards"] for m in cat.missing if m["device"] == req.get("device")), []

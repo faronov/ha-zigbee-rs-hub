@@ -1,14 +1,22 @@
-"""Definitions catalog client (device-support 9.3, 9.4, 14.4).
+"""Definitions catalog client (device-support 9.3, 9.4, 9.6, 14.4).
 
-The hub downloads nothing itself: this fetches the signed release files from
+A hub image with TLS (API 1.11, `catalog/status` `mode.self_fetch`)
+downloads the catalog itself: the integration then only asks it to
+(`catalog/update`), and fetches for it only when its own download has
+failed for a long time (`CATALOG_SELF_FETCH_STALE`: the hub may have no
+route out). For the other hubs this fetches the signed release files from
 the catalog mirror (the hub's `catalog/config` `base_url`, GitHub Pages by
-default) and uploads them through the API, as `hubctl catalog-push` does:
+default) and uploads them through the API, as `hubctl catalog-push` does,
+in the background unless the integration's option is off:
 
 1. `manifest.cose` → target `manifest`; the commit's `wants` names the bank
-   for the hub's slot size (if newer) and the web tools (if they differ);
+   for the hub's slot size (if newer and the hub keeps the full catalog)
+   and the web tools (if they differ);
 2. those files → targets `bank` / `web`;
 3. `catalog/status` `missing` (devices that resolve to generic only, with
-   the shards holding their keys) → each `shard-hh.cbor` → target `shard`.
+   the shards holding their keys) and `stale` (shards a newer manifest
+   changed that the hub's fetched definitions came from) → each
+   `shard-hh.cbor` → target `shard`.
 
 Uploads go in 4 KiB chunks (the most the hub accepts); after a dropped
 connection they continue where `catalog/status` `upload.written` says. The
@@ -44,6 +52,8 @@ from .const import (
     CATALOG_DOWNLOAD_TIMEOUT,
     CATALOG_MAX_FILE,
     CATALOG_RESUMES,
+    CATALOG_SELF_FETCH_STALE,
+    CONF_CATALOG_ASSIST,
     DOMAIN,
 )
 
@@ -55,7 +65,14 @@ _LOGGER = logging.getLogger(__name__)
 # Release file names the hub may ask for (from the signed manifest).
 _ASSET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _STATUS_EVENTS = frozenset(
-    {"catalog_manifest", "catalog_updated", "web_tools_updated", "definition_fetched"}
+    {
+        "catalog_manifest",
+        "catalog_updated",
+        "web_tools_updated",
+        "definition_fetched",
+        "catalog_sync",
+        "catalog_mode",
+    }
 )
 
 
@@ -124,6 +141,43 @@ class CatalogUpdater:
         return self.config.get("auto_fetch", True) is not False
 
     @property
+    def assist(self) -> bool:
+        """The integration's option: fetch catalog files for the hub automatically."""
+        return self.hub.entry.options.get(CONF_CATALOG_ASSIST, True) is not False
+
+    def _part(self, key: str) -> dict[str, Any]:
+        value = (self.status or {}).get(key)
+        return value if isinstance(value, dict) else {}
+
+    @property
+    def mode(self) -> str | None:
+        """`full` or `on_demand` (API 1.11), `None` before."""
+        mode = self._part("mode").get("mode")
+        return mode if isinstance(mode, str) else None
+
+    @property
+    def self_fetch(self) -> bool:
+        """The hub downloads the catalog itself (an image with TLS, API 1.11)."""
+        return self._part("mode").get("self_fetch") is True
+
+    @property
+    def hub_fetch_failing(self) -> bool:
+        """The hub's own download has failed for longer than `CATALOG_SELF_FETCH_STALE`."""
+        sync = self._part("sync")
+        if not self.self_fetch or not sync.get("last_error"):
+            return False
+        last = sync.get("last_check")
+        if not isinstance(last, int) or isinstance(last, bool):
+            return True
+        age = dt_util.utcnow().timestamp() - last
+        return age > CATALOG_SELF_FETCH_STALE.total_seconds()
+
+    @property
+    def fetches_for_hub(self) -> bool:
+        """Whether the integration fetches and uploads for the hub (no download of its own, or a failing one)."""
+        return not self.self_fetch or self.hub_fetch_failing
+
+    @property
     def installed_version(self) -> str | None:
         """`catalog_date.serial` of the active bank."""
         inst = (self.status or {}).get("installed")
@@ -181,8 +235,13 @@ class CatalogUpdater:
         )
 
     async def async_auto_check(self) -> None:
-        """Install a newer catalog (`auto_update`) and missing definitions (`auto_fetch`)."""
-        if not self.supported or not self.hub.connected:
+        """Install a newer catalog (`auto_update`) and missing definitions (`auto_fetch`).
+
+        Nothing with the integration's option off, nor for a hub that
+        downloads itself (it checks daily on its own) unless its download
+        keeps failing.
+        """
+        if not self.supported or not self.hub.connected or not self.assist:
             return
         try:
             await self.async_refresh()
@@ -190,6 +249,8 @@ class CatalogUpdater:
             _LOGGER.debug("catalog/status failed: %s", err)
             return
         if not self.auto_update and not self.auto_fetch:
+            return
+        if not self.fetches_for_hub:
             return
         try:
             await self.async_update(update=self.auto_update, fetch=self.auto_fetch)
@@ -226,11 +287,37 @@ class CatalogUpdater:
         topic = event.get("topic")
         if topic == "definition_needed":
             self._definition_needed(event)
+        elif topic == "catalog_mode" and self._wants_bank(event):
+            # Switched to the full catalog on a hub that does not download it.
+            self.hub.entry.async_create_background_task(
+                self.hass, self._install_bank(), f"{DOMAIN} catalog bank"
+            )
         elif topic in _STATUS_EVENTS:
             self._schedule_refresh()
 
+    def _wants_bank(self, event: dict[str, Any]) -> bool:
+        wants = event.get("wants")
+        return (
+            event.get("mode") == "full"
+            and event.get("self_fetch") is not True
+            and isinstance(wants, dict)
+            and isinstance(wants.get("bank"), dict)
+            and self.assist
+        )
+
+    async def _install_bank(self) -> None:
+        try:
+            await self.async_update(update=True, fetch=False)
+        except HomeAssistantError as err:
+            _LOGGER.warning(
+                "Installing the catalog bank on the hub at %s failed: %s", self.hub.url, err
+            )
+
     @callback
     def _definition_needed(self, event: dict[str, Any]) -> None:
+        # The hub fetches itself, or the option is off.
+        if not self.assist or not self.fetches_for_hub:
+            return
         device = event.get("device")
         shards = _shards(event.get("shards"))
         if not isinstance(device, str) or not shards:
@@ -253,7 +340,7 @@ class CatalogUpdater:
             try:
                 # The setting may have changed on the hub (web UI) since.
                 await self.async_refresh()
-                if not self.auto_fetch:
+                if not self.auto_fetch or not self.assist or not self.fetches_for_hub:
                     return
                 now = time.monotonic()
                 for device in pending:
@@ -281,13 +368,26 @@ class CatalogUpdater:
         """Run the catalog flow now.
 
         `update`: a newer manifest, bank and web tools; `fetch`: the
-        definitions of devices that resolve to generic only. `force` passes
-        the hub's anti-rollback check of a bank; `base_url` replaces the
-        hub's mirror for this run. Raises `HomeAssistantError` when
-        something failed.
+        definitions of devices that resolve to generic only and the stale
+        shards. `force` passes the hub's anti-rollback check of a bank;
+        `base_url` replaces the hub's mirror for this run. A hub that
+        downloads itself is asked to (`catalog/update`) unless one of those
+        is given or its download keeps failing. Raises `HomeAssistantError`
+        when something failed.
         """
         if not self.supported:
             raise HomeAssistantError(f"The hub at {self.hub.url} has no definitions catalog")
+        if self.self_fetch and not self.hub_fetch_failing and not force and not base_url:
+            try:
+                r = await self._request("catalog/update")
+            except HubError as err:
+                self.last_error = str(err)
+                raise HomeAssistantError(f"Catalog update failed: {err}") from err
+            self.last_error = None
+            self.last_result = {"hub": r}
+            self.last_check = dt_util.utcnow()
+            await self._refresh_after()
+            return self.last_result
         async with self._lock:
             result: dict[str, Any] = {}
             try:
@@ -298,7 +398,9 @@ class CatalogUpdater:
                 if fetch:
                     st = await self.async_refresh() or {}
                     missing = st.get("missing")
-                    shards: set[int] = set()
+                    # Shards a newer manifest changed (API 1.11): their
+                    # definitions are renewed.
+                    shards: set[int] = _shards(st.get("stale"))
                     now = time.monotonic()
                     for item in missing if isinstance(missing, list) else []:
                         if isinstance(item, dict) and isinstance(item.get("device"), str):
@@ -498,8 +600,18 @@ class CatalogUpdater:
 
     def as_dict(self) -> dict[str, Any]:
         """State for the diagnostics."""
+        st = self.status or {}
+        missing = st.get("missing") if isinstance(st.get("missing"), list) else []
         return {
             "supported": self.supported,
+            "assist": self.assist,
+            "mode": self.mode,
+            "self_fetch": self.self_fetch,
+            "fetches_for_hub": self.fetches_for_hub,
+            "space": self._part("space") or None,
+            "sync": self._part("sync") or None,
+            "missing": len(missing),
+            "stale": st.get("stale"),
             "status": self.status,
             "last_check": self.last_check.isoformat() if self.last_check else None,
             "last_error": self.last_error,

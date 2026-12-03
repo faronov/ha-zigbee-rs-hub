@@ -62,6 +62,7 @@
           "mqtt": "MQTT bridge",
           "backups": "Backups",
           "device_pictures": "Device pictures",
+          "catalog": "Definitions catalog",
           "hub_firmware": "Hub firmware"
         }
       },
@@ -115,6 +116,16 @@
         },
         "data_description": {
           "device_pictures": "Off: no requests to zigbee2mqtt.io and no Picture entities (turning it off removes them). A device without a definition, or whose model has no picture there, has an unavailable Picture entity; without internet access pictures are tried again later."
+        }
+      },
+      "catalog": {
+        "title": "Definitions catalog",
+        "description": "Device definitions come from the signed catalog of faronov/zigbee-rs-definitions (GitHub Pages). A hub with TLS (the 8 MB S3, the Dongle Max, the Linux hub) downloads it itself; for the others (the 4 MB S3, the lite edition, the SLZB-06) Home Assistant fetches the files the hub asks for and uploads them, and checks for a newer catalog daily. The hub's catalog mode (full or on demand) and its own settings are in its web UI, Catalog.",
+        "data": {
+          "catalog_assist": "Fetch catalog files for the hub in the background"
+        },
+        "data_description": {
+          "catalog_assist": "On: the definitions a new device needs and the daily updates, for a hub that cannot download them itself (or whose own download keeps failing). Off: only the Update catalog action fetches; the hub's own settings (daily update, fetch for new devices) still apply."
         }
       },
       "hub_firmware": {
