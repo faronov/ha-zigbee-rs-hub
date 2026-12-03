@@ -311,8 +311,11 @@ has, and the integration maps them 1:1 onto HA platforms.
   `catalog/status` `mode.self_fetch`) downloads the catalog itself: the
   integration leaves it to the hub (`definition_needed` and the daily check
   do nothing, `update_catalog` asks the hub with `catalog/update`), unless
-  its own download has failed for more than 36 h (the hub may have no route
-  out; then the integration fetches as below). For the other hubs (the 4 MB
+  its own download has been failing for more than 36 h since its last good
+  check (`sync.last_check_age_s`, the hub's own clock; or its Unix
+  `last_check` against Home Assistant's), or, when it never succeeded, for
+  three attempts in a row (the hub may have no route out; then the
+  integration fetches as below). For the other hubs (the 4 MB
   S3, the lite edition, the SLZB-06, hubs before API 1.11) the integration
   fetches the signed release files from
   the mirror set on the hub (`catalog/config` `base_url`, default
@@ -594,7 +597,7 @@ From then on HACS tracks the installed version.
 | API 1.6: `devices/remove` answers `removed`, `removing` (`deadline`) or the error `remove_failed`; `force`, `cancel`; event `device_removal` (`removed`, `remove_failed` with `reason` and `message`, `cancelled`); device record `removal`, `removal_since`, `removal_deadline`, `removal_reason`, `removal_message` | Delete device keeps a device that has not left yet; repair issues `removal_pending` and `removal_failed` (fix: `force` or `cancel`); `remove_device` service |
 | group devices `grp:<id>` and their entities (14.9) | ordinary devices and entities; platform `scene` → HA `scene` (`activate`) |
 | `catalog/status`, `catalog/upload_chunk`, `catalog/commit`, events `definition_needed`, `catalog_*` | `update_catalog` service, automatic checks, **Catalog version** sensor; `missing` (no shards left, `refused`) and failed runs → repair issues |
-| API 1.11: `catalog/status` `mode` (`self_fetch`), `sync`, `space`, `stale`; `catalog/update`; events `catalog_sync`, `catalog_mode` | nothing fetched for a hub that downloads itself (unless its download fails for 36 h); `update_catalog` → `catalog/update`; stale shards fetched; the bank uploaded after a switch to full; the option **Fetch catalog files for the hub in the background**; mode, downloads, space in the sensor and the diagnostics |
+| API 1.11: `catalog/status` `mode` (`self_fetch`), `sync` (`last_check_age_s`, `failures`), `space`, `stale`; `catalog/update`; events `catalog_sync`, `catalog_mode` | nothing fetched for a hub that downloads itself (unless its download fails for 36 h, or three times without a good check); `update_catalog` → `catalog/update`; stale shards fetched; the bank uploaded after a switch to full; the option **Fetch catalog files for the hub in the background**; mode, downloads, space in the sensor and the diagnostics |
 | `network/import/preview`, `network/import` | `import_from_zha` service (ZHA's `zigbee.db` read with `sqlite3` in HA), then ZHA's areas on the new devices; `copy_names_areas` service |
 | `automations/list`, topic `automations` (`automation_added`/`_updated`/`_removed`/`_run`) (API 1.3) | per rule: `switch` `<entry>_automation_<id>` (enabled), `button` `<entry>_automation_<id>_run`; `automations/enable`, `disable`, `run` |
 | device record `nwk`, `interview`, `available`, `power`; `devices/diagnostics` `interview_resumes` | Network address, Interview, Interview resumes sensors; Devices, Offline devices, Routers, End devices on the hub device |

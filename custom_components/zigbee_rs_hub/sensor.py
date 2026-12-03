@@ -188,6 +188,7 @@ class CatalogSensor(HubEntity, SensorEntity):
             "space_used": space.get("used"),
             "stale_shards": len(stale),
             "hub_last_check": sync.get("last_check"),
+            "hub_last_check_age_s": sync.get("last_check_age_s"),
             "hub_last_error": sync.get("last_error"),
         }
 

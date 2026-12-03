@@ -322,7 +322,9 @@ def self_fetching(catalog: FakeCatalog, **sync) -> None:
         "self_fetch": True,
         "state": "idle",
         "last_check": int(dt_util.utcnow().timestamp()),
+        "last_check_age_s": 60,
         "last_error": None,
+        "failures": 0,
         **sync,
     }
 
@@ -357,13 +359,31 @@ async def test_hub_that_downloads_itself(
     diag = await async_get_config_entry_diagnostics(hass, setup_entry)
     assert (diag["catalog"]["self_fetch"], diag["catalog"]["fetches_for_hub"]) == (True, False)
 
+    # A failure an hour after a good check, also with the hub's clock not
+    # set (its Unix `last_check` unknown): the hub's age decides, it goes on.
+    cat = setup_entry.runtime_data.catalog
+    error = "connect: network unreachable"
+    self_fetching(catalog, last_error=error, last_check=None, last_check_age_s=3600, failures=1)
+    await cat.async_refresh()
+    assert not cat.hub_fetch_failing
+    # Never succeeded (no age): only after three failures in a row.
+    self_fetching(catalog, last_error=error, last_check=None, last_check_age_s=None, failures=2)
+    await cat.async_refresh()
+    assert not cat.hub_fetch_failing
+    self_fetching(catalog, last_error=error, last_check=None, last_check_age_s=None, failures=3)
+    await cat.async_refresh()
+    assert cat.hub_fetch_failing
+
     # Its download has failed for days (no route out): fetched from here.
     self_fetching(
         catalog,
-        last_error="connect: network unreachable",
+        last_error=error,
         last_check=int((dt_util.utcnow() - timedelta(days=3)).timestamp()),
+        last_check_age_s=None,
+        failures=9,
     )
-    await setup_entry.runtime_data.catalog.async_refresh()
+    await cat.async_refresh()
+    assert cat.hub_check_age is not None and cat.hub_check_age > 2 * 86400
     await fake_hub.push("catalog", event)
     await wait_for(hass, lambda: bool(commits(fake_hub, "shard")))
     assert release.requests == [f"shard-{SHARD:02x}.cbor"]

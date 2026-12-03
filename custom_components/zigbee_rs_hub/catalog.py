@@ -52,6 +52,7 @@ from .const import (
     CATALOG_DOWNLOAD_TIMEOUT,
     CATALOG_MAX_FILE,
     CATALOG_RESUMES,
+    CATALOG_SELF_FETCH_FAILURES,
     CATALOG_SELF_FETCH_STALE,
     CONF_CATALOG_ASSIST,
     DOMAIN,
@@ -64,6 +65,8 @@ _LOGGER = logging.getLogger(__name__)
 
 # Release file names the hub may ask for (from the signed manifest).
 _ASSET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+# Unix times before this are a clock that was never set (2020-09-13).
+_PLAUSIBLE_UNIX = 1_600_000_000
 _STATUS_EVENTS = frozenset(
     {
         "catalog_manifest",
@@ -161,16 +164,37 @@ class CatalogUpdater:
         return self._part("mode").get("self_fetch") is True
 
     @property
+    def hub_check_age(self) -> float | None:
+        """Seconds since the hub's last successful check of the mirror, `None` if unknown.
+
+        The hub's own age (`sync.last_check_age_s`: its clock since boot, so
+        right also before SNTP), else its Unix `last_check` against Home
+        Assistant's clock.
+        """
+        sync = self._part("sync")
+        age = sync.get("last_check_age_s")
+        if isinstance(age, int) and not isinstance(age, bool):
+            return float(age)
+        last = sync.get("last_check")
+        if isinstance(last, int) and not isinstance(last, bool) and last >= _PLAUSIBLE_UNIX:
+            return max(0.0, dt_util.utcnow().timestamp() - last)
+        return None
+
+    @property
     def hub_fetch_failing(self) -> bool:
-        """The hub's own download has failed for longer than `CATALOG_SELF_FETCH_STALE`."""
+        """The hub's own download has failed for longer than `CATALOG_SELF_FETCH_STALE`.
+
+        Without a known age (it never succeeded), after
+        `CATALOG_SELF_FETCH_FAILURES` failed attempts in a row.
+        """
         sync = self._part("sync")
         if not self.self_fetch or not sync.get("last_error"):
             return False
-        last = sync.get("last_check")
-        if not isinstance(last, int) or isinstance(last, bool):
-            return True
-        age = dt_util.utcnow().timestamp() - last
-        return age > CATALOG_SELF_FETCH_STALE.total_seconds()
+        age = self.hub_check_age
+        if age is not None:
+            return age > CATALOG_SELF_FETCH_STALE.total_seconds()
+        failures = sync.get("failures")
+        return isinstance(failures, int) and failures >= CATALOG_SELF_FETCH_FAILURES
 
     @property
     def fetches_for_hub(self) -> bool:

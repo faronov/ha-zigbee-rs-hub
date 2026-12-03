@@ -88,6 +88,9 @@ CONF_CATALOG_ASSIST: Final = "catalog_assist"
 # A hub that downloads itself but has not managed for this long (with an
 # error): the integration fetches for it (the hub may have no route out).
 CATALOG_SELF_FETCH_STALE: Final = timedelta(hours=36)
+# ... or, when it never succeeded (no age), after this many failed attempts
+# in a row (15 min, 30 min, 1 h apart).
+CATALOG_SELF_FETCH_FAILURES: Final = 3
 # Decoded bytes per `catalog/upload_chunk`: the most the hub accepts (without
 # PSRAM it holds the frame, the parsed request and the decoded bytes at once).
 CATALOG_CHUNK: Final = 4 * 1024
