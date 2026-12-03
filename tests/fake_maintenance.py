@@ -26,6 +26,7 @@ NETWORK_KEY = "dfb4a87593cda3f20c0eee7451bc59fd"
 LINK_KEY = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
 OLD_NETWORK_KEY = "11112222333344445555666677778888"
 DONGLE_NAME = "SONOFF Dongle Max (Dongle-M)"
+LITE_NAME = "HamGeek HMG-01 Plus (untested)"
 
 
 def ocb(
@@ -188,6 +189,33 @@ class FakeMaintenance:
         }
         self.fw_image_version = f"tbr-hub-{version}"
         self.ncp_chip = "ESP32-H2"
+
+    def lite_safeboot(self, version: str = "0.5.0", znp: bool = True) -> None:
+        """Make the fake a lite edition hub (HamGeek HMG-01 Plus, classic ESP32 without PSRAM) on
+        its safeboot table: `zrh-lite-znp` (or `zrh-lite`), its updater in `factory`, no NCP
+        updater."""
+        image = "zrh-lite-znp" if znp else "zrh-lite"
+        self.maintenance = ["diagnostics", "backup", "restore", "firmware"]
+        self.hub.name = f"zigbee-rs-hub {version} ({LITE_NAME})"
+        self.system = {
+            "version": f"{image}-{version}",
+            "board": LITE_NAME,
+            "build": {"features": "znp,ota,lite" if znp else "zrhp,ota,lite", "psram": "none"},
+        }
+        self.firmware = {
+            "method": "safeboot",
+            "running": "app",
+            "version": f"{image}-{version}",
+            "trial": "confirmed",
+            "board": "hmg01-plus-znp" if znp else "hmg01-plus",
+            "safeboot": "zrh-safeboot-0.1.0",
+            "last_good": version,
+            "last_update": None,
+            "offline_s": 90,
+            "upload_url": "/upload",
+            "status_url": "/status",
+        }
+        self.fw_image_version = f"{image}-{version}"
 
     async def updater_status(self, _request: web.Request) -> web.Response:
         """The updater's `GET /status` (the hub itself has no such path)."""
@@ -524,14 +552,24 @@ def release(
     }
 
 
-def hub_manifest(version: str, app: bytes, devtools_app: bytes = b"dev") -> dict[str, Any]:
-    """A zigbee-rs-hub `release-manifest.json` with the Dongle Max's and an S3's boards."""
+def hub_manifest(
+    version: str, app: bytes, devtools_app: bytes = b"dev", lite_zrhp_app: bytes = b"lite-zrhp"
+) -> dict[str, Any]:
+    """A zigbee-rs-hub `release-manifest.json` with the Dongle Max's, an S3's and the lite edition's
+    boards (the HMG-01 Plus's two images: `app` is the ZNP one's)."""
 
-    def board(board_id: str, firmware: str, features: list[str], name: str, data: bytes) -> dict:
+    def board(
+        board_id: str,
+        firmware: str,
+        features: list[str],
+        name: str,
+        data: bytes,
+        psram: str | None = "quad",
+    ) -> dict:
         return {
             "id": board_id,
             "firmware": firmware,
-            "psram": "quad",
+            "psram": psram,
             "features": features,
             "app_version": f"{firmware}-{version}",
             "files": {
@@ -565,6 +603,22 @@ def hub_manifest(version: str, app: bytes, devtools_app: bytes = b"dev") -> dict
                 ["dev", "ezsp", "mqtt"],
                 f"zrh-donglem-{version}-devtools-app.bin",
                 devtools_app,
+            ),
+            board(
+                "hmg01-plus",
+                "zrh-lite",
+                ["lite", "zrhp"],
+                f"zrh-lite-{version}-app.bin",
+                lite_zrhp_app,
+                None,
+            ),
+            board(
+                "hmg01-plus-znp",
+                "zrh-lite-znp",
+                ["lite", "znp"],
+                f"zrh-lite-znp-{version}-app.bin",
+                app,
+                None,
             ),
         ],
     }
