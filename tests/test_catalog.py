@@ -313,3 +313,142 @@ async def test_hub_without_catalog(
     assert all("catalog" not in s["topics"] for s in fake_hub.calls("subscribe"))
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(DOMAIN, "update_catalog", {}, blocking=True)
+
+
+def self_fetching(catalog: FakeCatalog, **sync) -> None:
+    """The hub downloads the catalog itself (API 1.11)."""
+    catalog.mode = {"mode": "full", "default": "full", "self_fetch": True}
+    catalog.sync = {
+        "self_fetch": True,
+        "state": "idle",
+        "last_check": int(dt_util.utcnow().timestamp()),
+        "last_check_age_s": 60,
+        "last_error": None,
+        "failures": 0,
+        **sync,
+    }
+
+
+async def test_hub_that_downloads_itself(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    catalog: FakeCatalog,
+    release: ReleaseServer,
+    setup_entry: MockConfigEntry,
+) -> None:
+    catalog.install(make_release())
+    catalog.config["auto_update"] = catalog.config["auto_fetch"] = True
+    self_fetching(catalog)
+    await setup_entry.runtime_data.catalog.async_refresh()
+    # The hub fetches what its devices need: nothing from here.
+    event = {"topic": "definition_needed", "device": SENSOR_DEV, "shards": [SHARD]}
+    await fake_hub.push("catalog", event)
+    await asyncio.sleep(0.1)
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(days=1, seconds=200))
+    await asyncio.sleep(0.1)
+    await hass.async_block_till_done()
+    assert release.requests == []
+    assert commits(fake_hub, "shard") == []
+    # The action asks the hub.
+    await hass.services.async_call(DOMAIN, "update_catalog", {}, blocking=True)
+    assert catalog.updates == 1
+    assert release.requests == []
+    state = hass.states.get(sensor_id(hass, setup_entry))
+    assert (state.attributes["mode"], state.attributes["downloads"]) == ("full", "hub")
+    diag = await async_get_config_entry_diagnostics(hass, setup_entry)
+    assert (diag["catalog"]["self_fetch"], diag["catalog"]["fetches_for_hub"]) == (True, False)
+
+    # A failure an hour after a good check, also with the hub's clock not
+    # set (its Unix `last_check` unknown): the hub's age decides, it goes on.
+    cat = setup_entry.runtime_data.catalog
+    error = "connect: network unreachable"
+    self_fetching(catalog, last_error=error, last_check=None, last_check_age_s=3600, failures=1)
+    await cat.async_refresh()
+    assert not cat.hub_fetch_failing
+    # Never succeeded (no age): only after three failures in a row.
+    self_fetching(catalog, last_error=error, last_check=None, last_check_age_s=None, failures=2)
+    await cat.async_refresh()
+    assert not cat.hub_fetch_failing
+    self_fetching(catalog, last_error=error, last_check=None, last_check_age_s=None, failures=3)
+    await cat.async_refresh()
+    assert cat.hub_fetch_failing
+
+    # Its download has failed for days (no route out): fetched from here.
+    self_fetching(
+        catalog,
+        last_error=error,
+        last_check=int((dt_util.utcnow() - timedelta(days=3)).timestamp()),
+        last_check_age_s=None,
+        failures=9,
+    )
+    await cat.async_refresh()
+    assert cat.hub_check_age is not None and cat.hub_check_age > 2 * 86400
+    await fake_hub.push("catalog", event)
+    await wait_for(hass, lambda: bool(commits(fake_hub, "shard")))
+    assert release.requests == [f"shard-{SHARD:02x}.cbor"]
+
+
+async def test_background_fetch_option(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    catalog: FakeCatalog,
+    release: ReleaseServer,
+    config_entry: MockConfigEntry,
+) -> None:
+    catalog.install(make_release())
+    catalog.config["auto_fetch"] = True
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(config_entry, options={"catalog_assist": False})
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    event = {"topic": "definition_needed", "device": SENSOR_DEV, "shards": [SHARD]}
+    await fake_hub.push("catalog", event)
+    await asyncio.sleep(0.1)
+    await hass.async_block_till_done()
+    assert release.requests == []
+    # The action still fetches.
+    await hass.services.async_call(DOMAIN, "update_catalog", {}, blocking=True)
+    assert f"shard-{SHARD:02x}.cbor" in release.requests
+
+    # The option in the options flow (on by default).
+    flow = await hass.config_entries.options.async_init(config_entry.entry_id)
+    flow = await hass.config_entries.options.async_configure(
+        flow["flow_id"], {"next_step_id": "catalog"}
+    )
+    assert flow["step_id"] == "catalog"
+    flow = await hass.config_entries.options.async_configure(
+        flow["flow_id"], {"catalog_assist": True}
+    )
+    await hass.async_block_till_done()
+    assert config_entry.options["catalog_assist"] is True
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_stale_shards_and_full_mode(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    catalog: FakeCatalog,
+    release: ReleaseServer,
+    setup_entry: MockConfigEntry,
+) -> None:
+    files = make_release()
+    catalog.install(files)
+    catalog.missing = []
+    catalog.mode = {"mode": "on_demand", "default": "on_demand", "self_fetch": False}
+    # A newer manifest changed the shard a fetched definition came from.
+    catalog.stale = [SHARD]
+    await hass.services.async_call(DOMAIN, "update_catalog", {}, blocking=True)
+    assert commits(fake_hub, "shard")[0]["shard"] == SHARD
+    assert catalog.stale == []
+
+    # Switched to the full catalog in the web UI: the bank goes up.
+    catalog.installed = None
+    wants = catalog.wants()
+    assert wants is not None and wants["bank"] is not None
+    await fake_hub.push(
+        "catalog", {"topic": "catalog_mode", "mode": "full", "self_fetch": False, "wants": wants}
+    )
+    await wait_for(hass, lambda: catalog.installed is not None)
+    assert BANK in release.requests

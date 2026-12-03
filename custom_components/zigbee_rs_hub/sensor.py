@@ -169,6 +169,9 @@ class CatalogSensor(HubEntity, SensorEntity):
         man = st.get("manifest") if isinstance(st.get("manifest"), dict) else {}
         local = st.get("local") if isinstance(st.get("local"), dict) else {}
         missing = st.get("missing") if isinstance(st.get("missing"), list) else []
+        space = st.get("space") if isinstance(st.get("space"), dict) else {}
+        sync = st.get("sync") if isinstance(st.get("sync"), dict) else {}
+        stale = st.get("stale") if isinstance(st.get("stale"), list) else []
         return {
             "generation": inst.get("generation"),
             "definitions": inst.get("definitions"),
@@ -179,6 +182,14 @@ class CatalogSensor(HubEntity, SensorEntity):
             "auto_fetch": cat.auto_fetch,
             "last_check": cat.last_check,
             "last_error": cat.last_error,
+            # API 1.11: the mode, who downloads, the space taken.
+            "mode": cat.mode,
+            "downloads": "hub" if not cat.fetches_for_hub else "home_assistant",
+            "space_used": space.get("used"),
+            "stale_shards": len(stale),
+            "hub_last_check": sync.get("last_check"),
+            "hub_last_check_age_s": sync.get("last_check_age_s"),
+            "hub_last_error": sync.get("last_error"),
         }
 
 

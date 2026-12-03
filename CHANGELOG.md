@@ -16,6 +16,27 @@ the hub firmware each version needs.
   Thread BR S3: the release's `hmg01-plus` or `hmg01-plus-znp` image, as
   `firmware/status` names it. Tests with a lite hub (the ZNP image chosen,
   not `zrh-lite`'s); no code change was needed.
+- **Catalog modes and hubs that download the catalog themselves** (hub
+  API 1.11; older hubs keep working as before). A hub with TLS (the 8 MB
+  S3, the Dongle Max, the Linux hub) downloads and updates its definitions
+  catalog itself: the integration no longer fetches for it (no
+  `definition_needed` downloads, no daily check), and the
+  `update_catalog` action asks the hub (`catalog/update`). If the hub's own
+  download keeps failing for more than 36 hours after its last good check
+  (the hub's own age of it, right also before its clock is set), or three
+  times in a row without one (no route out), the integration fetches for it
+  as before.
+- For hubs without TLS (the 4 MB S3, the lite edition, the SLZB-06) the
+  integration keeps fetching in the background what the hub asks for, now
+  also the **stale** shards (a newer catalog changed the definitions the
+  hub's devices use), and uploads the bank at once when the hub is switched
+  to the full catalog. A hub on demand gets no bank.
+- **Option** Configure › Definitions catalog › *Fetch catalog files for the
+  hub in the background* (on by default): off, only the `update_catalog`
+  action fetches.
+- The **Catalog version** sensor's attributes and the entry's diagnostics
+  show the mode, who downloads, the space used, stale shards and the hub's
+  own last check and error.
 
 ## 0.10.0 (2026-12-03)
 

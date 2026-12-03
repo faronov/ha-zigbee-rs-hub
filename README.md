@@ -306,13 +306,27 @@ has, and the integration maps them 1:1 onto HA platforms.
   then the `tzdata` package) and sends `hub/time/set {tz, tz_name}` when
   the hub's differ. The hub's clock (SNTP) is not touched; hubs without
   `hub/time` are left alone.
-- Definitions catalog (hubs with the `catalog/*` API): the hub downloads
-  nothing itself, so the integration fetches the signed release files from
+- Definitions catalog (hubs with the `catalog/*` API). A hub image with
+  TLS (hub API 1.11: the 8 MB S3, the Dongle Max, the Linux hub;
+  `catalog/status` `mode.self_fetch`) downloads the catalog itself: the
+  integration leaves it to the hub (`definition_needed` and the daily check
+  do nothing, `update_catalog` asks the hub with `catalog/update`), unless
+  its own download has been failing for more than 36 h since its last good
+  check (`sync.last_check_age_s`, the hub's own clock; or its Unix
+  `last_check` against Home Assistant's), or, when it never succeeded, for
+  three attempts in a row (the hub may have no route out; then the
+  integration fetches as below). For the other hubs (the 4 MB
+  S3, the lite edition, the SLZB-06, hubs before API 1.11) the integration
+  fetches the signed release files from
   the mirror set on the hub (`catalog/config` `base_url`, default
   `https://faronov.github.io/zigbee-rs-definitions/latest`) with HA's aiohttp
   session and uploads them as `hubctl catalog-push` does: `manifest.cose`,
-  then the bank and web tools the hub `wants`, then the `shard-hh.cbor`
-  files of devices that resolve to generic only. Uploads go in 4 KiB chunks
+  then the bank and web tools the hub `wants` (no bank while the hub's
+  catalog is on demand), then the `shard-hh.cbor` files of devices that
+  resolve to generic only and the `stale` ones (API 1.11: shards a newer
+  manifest changed that the hub's fetched definitions came from).
+  Switching a hub without TLS to the full catalog in its web UI (event
+  `catalog_mode`) uploads the bank at once. Uploads go in 4 KiB chunks
   (the most the hub accepts) and continue after a dropped connection from
   `upload.written`. `zigbee_rs_hub.update_catalog` (optional
   `config_entry_id`, `force` to pass the bank anti-rollback check, `base_url`
@@ -320,9 +334,15 @@ has, and the integration maps them 1:1 onto HA platforms.
   minutes after set-up and then every 24 h when the hub's `auto_update` or
   `auto_fetch` is on (each enables its part), and on the hub's
   `definition_needed` event when `auto_fetch` is on (at most once an hour
-  per device). A **Catalog version** diagnostic sensor on the hub device
-  shows `catalog_date.serial` of the installed bank (`none` without one),
-  the manifest, missing definitions and the last check's error.
+  per device). The automatic runs need the integration's option **Fetch
+  catalog files for the hub in the background** (Configure › Definitions
+  catalog; on by default); off, only `update_catalog` fetches. A
+  **Catalog version** diagnostic sensor on the hub device shows
+  `catalog_date.serial` of the installed bank (`none` without one), the
+  manifest, missing definitions, the last check's error and (API 1.11) the
+  mode, who downloads (`hub` or `home_assistant`), the space used, the stale
+  shards and the hub's own last check and error; the entry's diagnostics
+  have the same and the whole `catalog/status`.
 - Hub automations (API 1.3 hubs, `automations` in `hub/info`): the rules
   that run on the hub itself (device-support 14.8) appear on the hub device
   as an **Automation …** switch each (on = enabled; `automations/enable` /
@@ -577,6 +597,7 @@ From then on HACS tracks the installed version.
 | API 1.6: `devices/remove` answers `removed`, `removing` (`deadline`) or the error `remove_failed`; `force`, `cancel`; event `device_removal` (`removed`, `remove_failed` with `reason` and `message`, `cancelled`); device record `removal`, `removal_since`, `removal_deadline`, `removal_reason`, `removal_message` | Delete device keeps a device that has not left yet; repair issues `removal_pending` and `removal_failed` (fix: `force` or `cancel`); `remove_device` service |
 | group devices `grp:<id>` and their entities (14.9) | ordinary devices and entities; platform `scene` → HA `scene` (`activate`) |
 | `catalog/status`, `catalog/upload_chunk`, `catalog/commit`, events `definition_needed`, `catalog_*` | `update_catalog` service, automatic checks, **Catalog version** sensor; `missing` (no shards left, `refused`) and failed runs → repair issues |
+| API 1.11: `catalog/status` `mode` (`self_fetch`), `sync` (`last_check_age_s`, `failures`), `space`, `stale`; `catalog/update`; events `catalog_sync`, `catalog_mode` | nothing fetched for a hub that downloads itself (unless its download fails for 36 h, or three times without a good check); `update_catalog` → `catalog/update`; stale shards fetched; the bank uploaded after a switch to full; the option **Fetch catalog files for the hub in the background**; mode, downloads, space in the sensor and the diagnostics |
 | `network/import/preview`, `network/import` | `import_from_zha` service (ZHA's `zigbee.db` read with `sqlite3` in HA), then ZHA's areas on the new devices; `copy_names_areas` service |
 | `automations/list`, topic `automations` (`automation_added`/`_updated`/`_removed`/`_run`) (API 1.3) | per rule: `switch` `<entry>_automation_<id>` (enabled), `button` `<entry>_automation_<id>_run`; `automations/enable`, `disable`, `run` |
 | device record `nwk`, `interview`, `available`, `power`; `devices/diagnostics` `interview_resumes` | Network address, Interview, Interview resumes sensors; Devices, Offline devices, Routers, End devices on the hub device |
