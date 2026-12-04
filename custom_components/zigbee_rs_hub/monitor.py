@@ -93,6 +93,8 @@ _CATALOG_RECHECK = 5.0
 _REMOVAL_LONG_WAIT = 60.0
 
 ISSUE_HUB_CRASH = "hub_crash"
+# The hub speaks an API major the integration does not (hub.py).
+ISSUE_UNSUPPORTED_API = "unsupported_api"
 ISSUE_CATALOG_FAILED = "catalog_failed"
 ISSUE_NO_DEFINITION = "no_definition"
 ISSUE_DEFINITION_REFUSED = "definition_refused"

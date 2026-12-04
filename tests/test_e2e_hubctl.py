@@ -60,6 +60,7 @@ BACKEND = os.environ.get("HUBCTL_BACKEND", "zrhp")
 SIM_COORDINATOR_IEEE, SIM_NCP = {
     "zrhp": ("020100000000515a", "sim-ncp"),
     "ezsp": ("000b57fffe123456", "hub-ezsp sim"),
+    "znp": ("00124b00a1b2c3d4", "Z-Stack ZNP"),
 }[BACKEND]
 
 pytestmark = pytest.mark.skipif(not HUBCTL, reason="HUBCTL is not set")

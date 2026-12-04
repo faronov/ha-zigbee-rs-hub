@@ -39,7 +39,8 @@
     "error": {
       "cannot_connect": "Failed to connect",
       "invalid_auth": "Invalid authentication",
-      "unknown": "Unexpected error"
+      "unknown": "Unexpected error",
+      "unsupported_api": "The hub speaks a hub API this version of the integration does not support. Update the integration (HACS) to a version made for this hub."
     },
     "abort": {
       "already_configured": "Device is already configured",
@@ -775,6 +776,10 @@
     "store_unavailable": {
       "title": "{hub} runs from RAM: devices paired now are lost at restart",
       "description": "The zigbee-rs hub {hub} could not open its storage at this boot: {error}. It runs on a store in RAM: whatever it saves now (devices paired, their changes, settings) is lost at its next restart. Until then the hub refuses to open joining: Permit join fails, and the action `zigbee_rs_hub.permit_join` with “Pair without storage” opens it anyway.\n\nRestart the hub. If its storage cannot be opened again, report it with the hub's log and diagnostics.\n\nThis issue goes when the hub boots with its storage."
+    },
+    "unsupported_api": {
+      "title": "{hub} speaks an unsupported hub API",
+      "description": "The zigbee-rs hub {hub} answers with hub API {version}; this version of the integration speaks API {supported}. A new major API version may change or drop what this integration relies on, so it does not connect.\n\nUpdate the zigbee-rs hub integration (HACS) to a version made for this hub, or install a hub release this integration supports. The integration keeps trying to connect; this issue goes when it can."
     }
   },
   "exceptions": {

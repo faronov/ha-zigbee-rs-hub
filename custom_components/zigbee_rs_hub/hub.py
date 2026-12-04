@@ -17,16 +17,32 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_TOKEN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import (
+    device_registry as dr,
+    entity_registry as er,
+    issue_registry as ir,
+)
 
 from . import const
-from .api import CannotConnect, HubApiError, HubClient, HubError, InvalidAuth, hub_url
+from .api import (
+    API_NETWORK,
+    API_REMOVAL_WAIT,
+    API_STORE_ANNOUNCED,
+    CannotConnect,
+    HubApiError,
+    HubClient,
+    HubError,
+    InvalidAuth,
+    UnsupportedApi,
+    api_has,
+    hub_url,
+)
 from .backup import BackupManager
 from .catalog import CatalogUpdater
 from .const import COMMAND_TIMEOUT, CONF_PATH, CONF_SYNC_TIME_ZONE, DEFAULT_PATH, DOMAIN, TOPICS
 from .crash import CrashReports
 from .hub_settings import HubSettings
-from .monitor import HubMonitor
+from .monitor import ISSUE_UNSUPPORTED_API, HubMonitor, issue_id
 from .net_health import NetworkHealth
 from .ota import OtaIndex, OtaStreams
 from .time_zone import posix_tz, zone_name
@@ -74,15 +90,6 @@ async def async_fetch_info(client: HubClient) -> dict[str, Any]:
     info.setdefault("api_version", hello.get("api_version"))
     info.setdefault("features", hello.get("features", []))
     return info
-
-
-def api_at_least(version: Any, major: int, minor: int) -> bool:
-    """Whether an `api_version` (`major.minor`) is at least `major.minor`."""
-    try:
-        got = tuple(int(x) for x in str(version).split(".")[:2])
-    except ValueError:
-        return False
-    return got >= (major, minor)
 
 
 # Hub timestamps below this (2001-09-09) count seconds since the hub's boot:
@@ -177,7 +184,7 @@ class ZigbeeRsHub:
     @property
     def supports_network(self) -> bool:
         """API 1.1: network/info and the `network` topic."""
-        return api_at_least(self.info.get("api_version"), 1, 1)
+        return api_has(self.info.get("api_version"), API_NETWORK)
 
     @property
     def supports_automations(self) -> bool:
@@ -192,12 +199,12 @@ class ZigbeeRsHub:
     @property
     def supports_removal_wait(self) -> bool:
         """API 1.6: `devices/remove` waits for the device (`removing`, `cancel`)."""
-        return api_at_least(self.info.get("api_version"), 1, 6)
+        return api_has(self.info.get("api_version"), API_REMOVAL_WAIT)
 
     @property
     def store_state_announced(self) -> bool:
         """API 1.11: `hub/system` `store.state` is the state the `store` events announced."""
-        return api_at_least(self.info.get("api_version"), 1, 11)
+        return api_has(self.info.get("api_version"), API_STORE_ANNOUNCED)
 
     @property
     def ota_store(self) -> bool:
@@ -221,7 +228,31 @@ class ZigbeeRsHub:
         """Connect, authenticate, load the identity and the snapshot."""
         client = HubClient(self._session, self.url, self.entry.data[CONF_TOKEN], self._on_closed)
         client.on_message = self._on_message
-        await client.connect()
+        unsupported = issue_id(ISSUE_UNSUPPORTED_API, self.entry.entry_id)
+        try:
+            await client.connect()
+        except UnsupportedApi as err:
+            _LOGGER.warning(
+                "The zigbee-rs hub at %s speaks API %s; this integration speaks %s",
+                self.url,
+                err.version,
+                err.supported,
+            )
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                unsupported,
+                is_fixable=False,
+                severity=ir.IssueSeverity.ERROR,
+                translation_key=ISSUE_UNSUPPORTED_API,
+                translation_placeholders={
+                    "hub": self.entry.title,
+                    "version": err.version,
+                    "supported": err.supported,
+                },
+            )
+            raise
+        ir.async_delete_issue(self.hass, DOMAIN, unsupported)
         try:
             self.info = await async_fetch_info(client)
             self._snapshot = asyncio.Event()

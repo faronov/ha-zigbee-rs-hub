@@ -10,6 +10,8 @@ from typing import Any
 
 from aiohttp import WSMsgType, web
 
+from custom_components.zigbee_rs_hub.api import API_NETWORK, API_REMOVAL_WAIT, api_has
+
 from .fake_maintenance import FakeMaintenance
 
 TOKEN = "secret-token"
@@ -494,7 +496,7 @@ class FakeHub:
         if dev not in self.devices:
             await err("not_found", f"no device {dev}")
             return
-        if self.api_version < "1.6":
+        if not api_has(self.api_version, API_REMOVAL_WAIT):
             await self._forget(dev, answer=ok(None))
             return
         if req.get("cancel"):
@@ -768,7 +770,7 @@ class FakeHub:
             known = {"devices", "entities", "events", "gp"}
             if self.catalog is not None:
                 known.add("catalog")
-            if self.api_version >= "1.1":
+            if api_has(self.api_version, API_NETWORK):
                 known.add("network")
             if self.automations is not None:
                 known.add("automations")
@@ -796,7 +798,7 @@ class FakeHub:
             await ok(None)
         elif kind in ("network/import/preview", "network/import"):
             await self._import(kind, req, ok)
-        elif kind == "network/info" and self.api_version >= "1.1":
+        elif kind == "network/info" and api_has(self.api_version, API_NETWORK):
             await ok(copy.deepcopy(self.network))
         elif kind == "devices/remove":
             await self._remove(req, ok, err)

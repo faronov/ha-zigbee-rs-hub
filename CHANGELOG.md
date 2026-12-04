@@ -12,6 +12,15 @@ the hub firmware each version needs.
 
 For the next hub release (API 1.11); older hubs keep working without it.
 
+- **Hub API majors negotiated, not compared:** the integration speaks hub
+  API 1.x and refuses a hub that answers another major (a future 2.0) with
+  a clear error in the config flow and a repair issue, instead of taking it
+  for a later 1.x; it keeps trying and connects once the hub speaks 1.x.
+  Version checks within 1.x are numeric per minor (1.10 is after 1.9) and
+  live in one place (`api.py`); what a hub offers is still asked of the hub.
+  CI also runs the end-to-end tests against the hub's current candidate on
+  the ZNP backend.
+
 - **Device firmware on 4 MB hubs:** the 4 MB Thread BR images after hub
   0.5.0 have the Zigbee OTA server without an image store, so their
   devices get **update** entities: Home Assistant streams the image while

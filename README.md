@@ -470,9 +470,18 @@ has, and the integration maps them 1:1 onto HA platforms.
 
 ### Compatibility
 
-The integration asks the hub what it offers (`hub/info`, the API version)
-and leaves out what an older hub lacks, so a newer integration also connects
-to an older hub. Until the split into this repository it was released with
+The integration speaks hub API 1.x. Within it, it asks the hub what it
+offers (the keys of `hub/info`, a request answered `unsupported`) and leaves
+out what an older hub lacks, so a newer integration also connects to an
+older hub; only behaviour without a field of its own goes by the minor
+version (`api.py`: the network topic 1.1, `maintenance` 1.2, the replaced
+network's backup summary 1.4, device removal waiting for the device 1.6,
+the store state 1.11). A hub that answers another major API (a future 2.0)
+is not taken for a newer 1.x: the integration does not connect, the config
+flow says so and a repair issue asks for an integration update, until the
+hub speaks 1.x again. CI runs end to end against the released hubs on the
+ZRHP and EZSP backends and against the hub's current candidate (its main
+branch) on ZNP. Until the split into this repository it was released with
 the hub firmware ([zigbee-rs-hub releases](https://github.com/faronov/zigbee-rs-hub/releases)):
 
 | Integration | Released with hub firmware | Hub firmware for all its features |
