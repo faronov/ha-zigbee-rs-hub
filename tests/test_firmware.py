@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from collections.abc import AsyncGenerator
 import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -17,7 +20,7 @@ from custom_components.zigbee_rs_hub.const import CONF_REPLACE_STOCK, DOMAIN
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.setup import async_setup_component
 
 from .fake_hub import FakeHub
@@ -668,4 +671,287 @@ async def test_ncp_update_needs_the_updater(
     await _setup(hass, config_entry)
     with pytest.raises(ServiceValidationError, match="no NCP updater"):
         await _ncp_update(hass, url="http://127.0.0.1:1/x.gbl", confirm=True)
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+# Release signatures, with throwaway keys made here (never a release key).
+
+
+def _raw(priv: Ed25519PrivateKey) -> bytes:
+    return priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+
+
+def _sign(priv: Ed25519PrivateKey, data: bytes) -> dict[str, str]:
+    return {
+        "alg": "ed25519",
+        "key_id": firmware.key_id(_raw(priv)),
+        "signature": base64.b64encode(priv.sign(data)).decode(),
+    }
+
+
+def _statement(repo: str, tag: str, board: str, role: str, name: str, data: bytes) -> str:
+    return (
+        f"zigbee-rs-release-image 1\nrepository {repo}\ntag {tag}\nboard {board}\nrole {role}\n"
+        f"name {name}\nsize {len(data)}\nsha256 {hashlib.sha256(data).hexdigest()}\n"
+    )
+
+
+@pytest.fixture
+def release_keys(monkeypatch: pytest.MonkeyPatch) -> tuple[Ed25519PrivateKey, Ed25519PrivateKey]:
+    """This integration's anchors: a current and a next key."""
+    current, nxt = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+    monkeypatch.setattr(firmware, "RELEASE_KEYS", (_raw(current).hex(), _raw(nxt).hex()))
+    return current, nxt
+
+
+def publish_signed_hub(
+    github: FakeGithub, key: Ed25519PrivateKey, version: str = "0.4.2", tamper: bool = False
+) -> str:
+    """A signed hub release (manifest signature and the Dongle Max app's statement); its statement."""
+    tag = f"hub-v{version}"
+    manifest = hub_manifest(version, APP) | {"repository": HUB_REPO}
+    raw = json.dumps(manifest).encode()
+    name = f"zrh-donglem-{version}-app.bin"
+    text = _statement(HUB_REPO, tag, "sonoff-dongle-max", "app", name, APP)
+    images = {
+        "format": 1,
+        "repository": HUB_REPO,
+        "tag": tag,
+        "images": [
+            {
+                "board": "sonoff-dongle-max",
+                "role": "app",
+                "name": name,
+                "statement": text,
+                "signature": _sign(key, text.encode()),
+            }
+        ],
+    }
+    github.add(
+        HUB_REPO,
+        tag,
+        {
+            "release-manifest.json": raw,
+            "release-manifest.json.sig": json.dumps(
+                _sign(key, raw + (b" " if tamper else b""))
+            ).encode(),
+            "image-signatures.json": json.dumps(images).encode(),
+            name: APP,
+        },
+    )
+    return text
+
+
+async def test_a_signed_hub_release_is_offered_and_its_statement_goes_to_the_hub(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    github: FakeGithub,
+    release_keys: tuple[Ed25519PrivateKey, Ed25519PrivateKey],
+) -> None:
+    current, _ = release_keys
+    fake_hub.maint.dongle("0.4.1")
+    text = publish_signed_hub(github, current)
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_ON, "0.4.2")
+    assert (
+        f"signed, release key {firmware.key_id(_raw(current))}" in st.attributes["release_summary"]
+    )
+    await _install(hass, entity_id)
+    assert fake_hub.maint.fw_written == APP
+    release = fake_hub.calls("firmware/begin")[0]["release"]
+    assert release["statement"] == text
+    assert release["signature"]["key_id"] == firmware.key_id(_raw(current))
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_rotation_a_release_signed_with_the_next_key_is_offered(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    github: FakeGithub,
+    release_keys: tuple[Ed25519PrivateKey, Ed25519PrivateKey],
+) -> None:
+    _, nxt = release_keys
+    fake_hub.maint.dongle("0.4.1")
+    publish_signed_hub(github, nxt)
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_ON, "0.4.2")
+    assert firmware.key_id(_raw(nxt)) in st.attributes["release_summary"]
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+@pytest.mark.parametrize(
+    ("release", "why"),
+    [
+        ("unsigned", "is not signed"),
+        ("stranger", "does not trust"),
+        ("tampered", "does not verify"),
+    ],
+)
+async def test_an_unsigned_or_wrongly_signed_release_is_not_offered(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    github: FakeGithub,
+    release_keys: tuple[Ed25519PrivateKey, Ed25519PrivateKey],
+    release: str,
+    why: str,
+) -> None:
+    current, _ = release_keys
+    fake_hub.maint.dongle("0.4.1")
+    if release == "unsigned":
+        publish_hub(github, "0.4.2")
+    else:
+        stranger = Ed25519PrivateKey.generate()
+        publish_signed_hub(
+            github, stranger if release == "stranger" else current, tamper=release == "tampered"
+        )
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_OFF, "0.4.1")
+    assert why in st.attributes["release_summary"]
+    with pytest.raises(HomeAssistantError):
+        await _install(hass, entity_id)
+    assert not fake_hub.calls("firmware/begin")
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_without_keys_a_release_is_offered_unchecked(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+) -> None:
+    fake_hub.maint.dongle("0.4.1")
+    publish_hub(github, "0.4.2")
+    await _setup(hass, config_entry)
+    st = await _check(hass, _entity(hass, config_entry, "hub_firmware"))
+    assert st.state == STATE_ON
+    assert "signature not checked" in st.attributes["release_summary"]
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_a_signed_h2_release_sends_its_statement_with_the_upload(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    github: FakeGithub,
+    release_keys: tuple[Ed25519PrivateKey, Ed25519PrivateKey],
+) -> None:
+    current, _ = release_keys
+    fake_hub.maint.s3_safeboot("0.5.0")
+    fake_hub.maint.ncp_fw = "0.1.8"
+    fake_hub.network["ncp"]["fw"] = "0.1.7"
+    h2_app = b"\xe9" + bytes(range(100)) * 40
+    name = "zrhp-ncp-h2-br-0.1.8-app.bin"
+    app = {"name": name, "size": len(h2_app), "sha256": hashlib.sha256(h2_app).hexdigest()}
+    manifest = {
+        "schema": 1,
+        "repository": NCP_REPO,
+        "tag": "ncp-v0.1.8",
+        "version": "0.1.8",
+        "boards": [{"id": "thread-br-h2-ncp", "app_version": "0.1.8", "files": {"app": app}}],
+        "gecko_images": [],
+    }
+    raw = json.dumps(manifest).encode()
+    text = _statement(NCP_REPO, "ncp-v0.1.8", "thread-br-h2-ncp", "app", name, h2_app)
+    # A statement of another board's file is never sent for this one.
+    other = _statement(NCP_REPO, "ncp-v0.1.8", "esp32h2-devkit-ncp", "app", name, h2_app)
+    images = {
+        "format": 1,
+        "images": [
+            {
+                "board": "esp32h2-devkit-ncp",
+                "role": "app",
+                "name": name,
+                "statement": other,
+                "signature": _sign(current, other.encode()),
+            },
+            {
+                "board": "thread-br-h2-ncp",
+                "role": "app",
+                "name": name,
+                "statement": text,
+                "signature": _sign(current, text.encode()),
+            },
+        ],
+    }
+    github.add(
+        NCP_REPO,
+        "ncp-v0.1.8",
+        {
+            "release-manifest.json": raw,
+            "release-manifest.json.sig": json.dumps(_sign(current, raw)).encode(),
+            "image-signatures.json": json.dumps(images).encode(),
+            name: h2_app,
+        },
+    )
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "ncp_firmware")
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_ON, "0.1.8")
+    assert "signed" in st.attributes["release_summary"]
+    await _install(hass, entity_id)
+    assert fake_hub.maint.ncp_flashed == h2_app
+    assert fake_hub.calls("ncp/update/begin")[0]["release"]["statement"] == text
+    await wait_for(hass, lambda: hass.states.get(entity_id).state == STATE_OFF)
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_a_local_ncp_upload_stays_possible_without_a_statement(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    github: FakeGithub,
+    tmp_path: Path,
+    release_keys: tuple[Ed25519PrivateKey, Ed25519PrivateKey],
+) -> None:
+    # The offline path: a file by hand, with keys in the integration; the hub labels it.
+    fake_hub.maint.dongle()
+    image = tmp_path / "local.gbl"
+    image.write_bytes(GBL)
+    await _setup(hass, config_entry)
+    hass.config.allowlist_external_dirs = {str(tmp_path)}
+    res = await _ncp_update(hass, path=str(image), upload_only=True)
+    assert res["image"]["kind"] == "zrhp"
+    assert "release" not in fake_hub.calls("ncp/update/begin")[0]
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_a_keyless_updater_raises_a_repair_issue(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+) -> None:
+    # 0.5.x: no `trust` in firmware/status, the 0.1.0 updater has no key.
+    fake_hub.maint.s3_safeboot("0.5.0")
+    publish_hub(github, "0.5.0")
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    await _check(hass, entity_id)
+    issue_id = f"updater_keyless_{config_entry.entry_id}"
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+    assert issue is not None
+    assert issue.translation_key == "updater_keyless"
+    assert issue.translation_placeholders["updater"] == "zrh-safeboot-0.1.0"
+    assert "release-signing.md" in issue.learn_more_url
+    # A rotation it predates.
+    fake_hub.maint.firmware["trust"] = {
+        "updater": "other_keys",
+        "updater_keys": ["aa"],
+        "release_keys": ["bb"],
+    }
+    await _check(hass, entity_id)
+    assert (
+        ir.async_get(hass).async_get_issue(DOMAIN, issue_id).translation_key == "updater_other_keys"
+    )
+    # Reflashed: a keyed updater.
+    fake_hub.maint.firmware["trust"] = {
+        "updater": "keyed",
+        "updater_keys": ["bb"],
+        "release_keys": ["bb"],
+    }
+    await _check(hass, entity_id)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
     await hass.config_entries.async_unload(config_entry.entry_id)

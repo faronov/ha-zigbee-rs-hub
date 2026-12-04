@@ -25,6 +25,18 @@ checks its SHA-256 against the manifest and `SHA256SUMS`; then:
 
 Hubs without the API (the S3 with the 0.4.x tables) get no entity.
 
+Signatures (faronov/zigbee-rs-hub docs/release-signing.md): the release's
+`release-manifest.json.sig` is checked with the release keys shipped in this
+integration (`release_keys.py`), not with anything from the release itself.
+With keys, a release offered must verify (`signed`); an unsigned one, a bad
+signature or an unknown key is not offered. Without keys releases are
+`unchecked`. The image's SHA-256 then comes from the signed manifest. The
+file's signed statement (`image-signatures.json`) goes with the upload
+(`release` in `firmware/begin`, `ncp/update/begin`), so the hub checks it
+against the keys compiled into its own firmware too. A hub whose updater
+has no key (`firmware/status` `trust`, the 0.1.0 updaters) gets a repair
+issue: only a USB reflash of the updater gives it one.
+
 NCP: a hub with the NCP updater (`ncp/*`, maintenance feature
 `ncp_update`: the Dongle Max's MG24 through its Gecko bootloader,
 docs/dongle-max.md "Replacing the MG24 firmware"; the Thread BR board's H2
@@ -44,7 +56,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from collections.abc import Callable
+import binascii
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 import hashlib
@@ -57,6 +70,8 @@ from urllib.parse import urlsplit
 
 import aiohttp
 from awesomeversion import AwesomeVersion, AwesomeVersionException
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 import voluptuous as vol
 
 from homeassistant.components.update import (
@@ -73,7 +88,7 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.service import async_register_admin_service
@@ -82,6 +97,7 @@ from .backup import hub_of_call
 from .const import ATTR_CONFIG_ENTRY_ID, CONF_REPLACE_STOCK, DOMAIN, SERVICE_NCP_UPDATE
 from .entity import hub_device_info
 from .hub import hub_version
+from .release_keys import RELEASE_KEYS
 
 if TYPE_CHECKING:
     from .hub import ZigbeeRsHub
@@ -94,7 +110,11 @@ HUB_TAG_PREFIX = "hub-v"
 NCP_REPOSITORY = "faronov/zigbee-rs"
 NCP_TAG_PREFIX = "ncp-v"
 MANIFEST = "release-manifest.json"
+SIGNATURE = "release-manifest.json.sig"
+IMAGES = "image-signatures.json"
 SUMS = "SHA256SUMS"
+SIGNING_DOC = "https://github.com/faronov/zigbee-rs-hub/blob/main/docs/release-signing.md"
+SIG_MAX = 4096
 API_HEADERS = {
     "Accept": "application/vnd.github+json",
     "User-Agent": "zigbee-rs-hub-home-assistant",
@@ -274,6 +294,63 @@ def pick_ncp_image(manifest: dict[str, Any]) -> dict[str, Any] | None:
     return found[0] if len(found) == 1 else None
 
 
+def trusted_keys() -> list[bytes]:
+    """The release keys of this integration (`release_keys.py`), raw."""
+    return [bytes.fromhex(k) for k in RELEASE_KEYS]
+
+
+def key_id(raw: bytes) -> str:
+    """A key's id: the first 8 bytes of the SHA-256 of its raw 32 bytes, hex."""
+    return hashlib.sha256(raw).digest()[:8].hex()
+
+
+class SignatureError(HomeAssistantError):
+    """A signature that does not verify, or one by a key this integration does not trust."""
+
+
+def verify_detached(data: bytes, sig: Any, keys: Sequence[bytes], what: str) -> str:
+    """The id of the trusted key whose signature `sig` of `data` verifies.
+
+    `sig` is a detached signature object as `release-manifest.json.sig`:
+    `{"alg": "ed25519", "key_id": "<16 hex digits>", "signature": "<base64>"}`.
+    """
+    if not isinstance(sig, dict) or sig.get("alg") != "ed25519":
+        raise SignatureError(f"{what}: not an Ed25519 signature")
+    try:
+        raw = base64.b64decode(str(sig.get("signature") or ""), validate=True)
+    except (ValueError, binascii.Error) as err:
+        raise SignatureError(f"{what}: no base64 signature") from err
+    wanted = sig.get("key_id")
+    candidates = [k for k in keys if wanted is None or key_id(k) == wanted]
+    if not candidates:
+        raise SignatureError(
+            f"{what}: signed with key {wanted}, which this integration does not trust"
+        )
+    for k in candidates:
+        try:
+            Ed25519PublicKey.from_public_bytes(k).verify(raw, data)
+        except (InvalidSignature, ValueError):
+            continue
+        return key_id(k)
+    raise SignatureError(f"{what}: the signature does not verify")
+
+
+@dataclass(frozen=True)
+class Signature:
+    """A release's signature as checked here: `verified` (with `key_id`), `unsigned` or `unchecked`."""
+
+    state: str
+    key_id: str | None = None
+
+    def text(self) -> str:
+        """For a release summary."""
+        if self.state == "verified":
+            return f"signed, release key {self.key_id}"
+        if self.state == "unchecked":
+            return "signature not checked: this integration has no release key"
+        return "unsigned"
+
+
 @dataclass(frozen=True)
 class Release:
     """One GitHub release."""
@@ -365,16 +442,82 @@ class Releases:
             raise HomeAssistantError(f"{rel.tag} has no {name}")
         return await download(self.session, url, size_max)
 
+    async def manifest_bytes(self, rel: Release) -> bytes:
+        """The release's `release-manifest.json` as published (what its signature covers)."""
+        key = (rel.tag, f"{MANIFEST}:raw")
+        if key not in self._files:
+            self._files[key] = await self._asset(rel, MANIFEST)
+        return self._files[key]
+
     async def manifest(self, rel: Release) -> dict[str, Any]:
         """The release's `release-manifest.json`."""
         key = (rel.tag, MANIFEST)
         if key not in self._files:
             try:
-                data = json.loads(await self._asset(rel, MANIFEST))
+                data = json.loads(await self.manifest_bytes(rel))
             except ValueError as err:
                 raise HomeAssistantError(f"{rel.tag} {MANIFEST}: {err}") from err
             self._files[key] = data if isinstance(data, dict) else {}
         return self._files[key]
+
+    async def signature(self, rel: Release) -> Signature:
+        """The manifest's signature, checked with this integration's keys.
+
+        `SignatureError`: it does not verify, or names a key not trusted here.
+        """
+        keys = trusted_keys()
+        if not keys:
+            return Signature("unchecked")
+        if SIGNATURE not in rel.assets:
+            return Signature("unsigned")
+        key = (rel.tag, SIGNATURE)
+        if key not in self._files:
+            try:
+                sig = json.loads(await self._asset(rel, SIGNATURE, SIG_MAX))
+            except ValueError as err:
+                raise SignatureError(f"{rel.tag} {SIGNATURE}: {err}") from err
+            self._files[key] = sig
+        kid = verify_detached(
+            await self.manifest_bytes(rel), self._files[key], keys, f"{rel.tag} {SIGNATURE}"
+        )
+        return Signature("verified", kid)
+
+    async def statement(
+        self, rel: Release, board: str, role: str, name: str
+    ) -> dict[str, Any] | None:
+        """The signed statement of the file `name` (`board`, `role`), or `None`.
+
+        From the release's `image-signatures.json`, for the hub's own check of
+        the upload (`release`); checked here first when this integration has
+        keys. `None`: the release has none.
+        """
+        if IMAGES not in rel.assets:
+            return None
+        key = (rel.tag, IMAGES)
+        if key not in self._files:
+            try:
+                doc = json.loads(await self._asset(rel, IMAGES))
+            except ValueError as err:
+                raise SignatureError(f"{rel.tag} {IMAGES}: {err}") from err
+            self._files[key] = doc if isinstance(doc, dict) else {}
+        for entry in self._files[key].get("images") or []:
+            if (
+                isinstance(entry, dict)
+                and entry.get("board") == board
+                and entry.get("role") == role
+                and entry.get("name") == name
+                and isinstance(entry.get("statement"), str)
+                and f"\nname {name}\n" in entry["statement"]
+            ):
+                if keys := trusted_keys():
+                    verify_detached(
+                        entry["statement"].encode(),
+                        entry.get("signature"),
+                        keys,
+                        f"{rel.tag} {IMAGES}: {name}",
+                    )
+                return {"statement": entry["statement"], "signature": entry.get("signature")}
+        return None
 
     async def sums(self, rel: Release) -> dict[str, str]:
         """The release's `SHA256SUMS`: file name → SHA-256."""
@@ -554,6 +697,7 @@ async def async_ncp_flash(
     restore: bool = True,
     upload_only: bool = False,
     progress: Callable[[float], None] | None = None,
+    release: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Upload a GBL to the hub's MG24 image store and flash it (`ncp/update/*`).
 
@@ -561,7 +705,9 @@ async def async_ncp_flash(
     backup of the running network goes into Home Assistant (refused
     without one, unless `force`), and the hub flashes, carrying the network
     over (it keeps its own backup first). `progress` gets 0 to 1: the upload
-    is the first tenth, the XMODEM transfer the rest.
+    is the first tenth, the XMODEM transfer the rest. `release`: the file's
+    signed statement (the hub checks it); without one the upload is a local
+    one (`authenticity: unauthenticated`).
     """
 
     def report(x: float) -> None:
@@ -580,7 +726,12 @@ async def async_ncp_flash(
         )
     sha = hashlib.sha256(data).hexdigest()
     try:
-        begin = await hub.async_request("ncp/update/begin", size=len(data), sha256=sha)
+        begin = await hub.async_request(
+            "ncp/update/begin",
+            size=len(data),
+            sha256=sha,
+            **({"release": release} if release else {}),
+        )
         await upload(
             hub,
             "ncp/update",
@@ -716,6 +867,49 @@ async def _restored(hub: ZigbeeRsHub) -> dict[str, Any]:
             await asyncio.sleep(FLASH_POLL)
 
 
+# The updater's trust (firmware/status `trust`).
+
+
+def updater_trust(status: dict[str, Any]) -> str | None:
+    """`keyed`, `keyless` or `other_keys` for a hub on the safeboot layout; `None` otherwise.
+
+    A hub that reports no `trust` (0.5.x) runs the 0.1.0 updater, which has no key.
+    """
+    if status.get("method") != "safeboot":
+        return None
+    trust = status.get("trust")
+    if isinstance(trust, dict) and trust.get("updater") in ("keyed", "keyless", "other_keys"):
+        return trust["updater"]
+    return "keyless"
+
+
+@callback
+def updater_issue(hass: HomeAssistant, hub: ZigbeeRsHub, status: dict[str, Any]) -> None:
+    """A repair issue while the hub's updater cannot check release signatures.
+
+    Only a USB reflash of the updater changes that; the issue goes once it can.
+    """
+    issue_id = f"updater_keyless_{hub.entry.entry_id}"
+    state = updater_trust(status)
+    if state in (None, "keyed"):
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="updater_keyless" if state == "keyless" else "updater_other_keys",
+        translation_placeholders={
+            "hub": hub.entry.title,
+            "updater": str(status.get("safeboot") or "unknown"),
+            "board": str(status.get("board") or "unknown"),
+        },
+        learn_more_url=f"{SIGNING_DOC}#hubs-installed-before-signing-keyless-updaters",
+    )
+
+
 # Entities.
 
 
@@ -736,6 +930,7 @@ class _FirmwareEntity(UpdateEntity):
         self._attr_device_info = hub_device_info(hub)
         self._release: Release | None = None
         self._note: str | None = None
+        self._signature: Signature | None = None
         self._apply()
 
     def _apply(self) -> None:
@@ -793,6 +988,29 @@ class _FirmwareEntity(UpdateEntity):
         """The GitHub release's notes."""
         return self._release.notes if self._release is not None else None
 
+    async def _check_signature(self, rel: Release) -> bool:
+        """Check the release's signature (`_signature`); False when it must not be offered.
+
+        Not offered (the reason in `_note`): a signature that does not verify,
+        or none while this integration has keys.
+        """
+        try:
+            self._signature = await self.releases.signature(rel)
+        except SignatureError as err:
+            self._signature = None
+            self._note = f"{err}: not offered"
+            return False
+        if self._signature.state == "unsigned":
+            self._note = (
+                f"{rel.tag} is not signed: not offered (install a file by hand only if you trust it; "
+                "see the release signing docs)"
+            )
+            return False
+        return True
+
+    def _with_signature(self, summary: str) -> str:
+        return f"{summary} ({self._signature.text()})" if self._signature is not None else summary
+
     @callback
     def _progress(self, fraction: float) -> None:
         pct = int(fraction * 100)
@@ -820,6 +1038,7 @@ class HubFirmwareUpdate(_FirmwareEntity):
     def __init__(self, hub: ZigbeeRsHub) -> None:
         """Entity of `hub`."""
         self._image: dict[str, Any] | None = None
+        self._board_id: str | None = None
         self._status: dict[str, Any] = {}
         super().__init__(
             hub, "hub_firmware", releases_for(hub.hass, HUB_REPOSITORY, HUB_TAG_PREFIX)
@@ -837,7 +1056,7 @@ class HubFirmwareUpdate(_FirmwareEntity):
             self._attr_release_url = rel.url if rel is not None else None
         summary = self._note
         if summary is None and rel is not None and self._image is not None:
-            summary = f"{rel.name}: {self._image['name']}"
+            summary = self._with_signature(f"{rel.name}: {self._image['name']}")
             if self._status.get("replaces_stock") and not self.hub.entry.options.get(
                 CONF_REPLACE_STOCK
             ):
@@ -855,8 +1074,11 @@ class HubFirmwareUpdate(_FirmwareEntity):
         if not isinstance(status, dict):
             status = await self.hub.async_request("firmware/status")
         self._status = status if isinstance(status, dict) else {}
+        updater_issue(self.hass, self.hub, self._status)
         if rel is None:
             self._note = f"No {HUB_TAG_PREFIX}* release of {HUB_REPOSITORY}"
+            return
+        if not await self._check_signature(rel):
             return
         family = image_family(self._status.get("version") or system.get("version"))
         build = system.get("build") if isinstance(system.get("build"), dict) else {}
@@ -871,6 +1093,7 @@ class HubFirmwareUpdate(_FirmwareEntity):
             self._note = f"{rel.tag} has no single image for this hub ({family or 'unknown image'})"
             return
         self._image = board["files"]["app"]
+        self._board_id = board.get("id")
 
     async def _download(self, rel: Release, image: dict[str, Any]) -> bytes:
         data = await self.releases.fetch(rel, image["name"], HUB_IMAGE_MAX, image.get("sha256"))
@@ -925,6 +1148,12 @@ class HubFirmwareUpdate(_FirmwareEntity):
         if backup:
             await hub.backups.async_backup("before_hub_update")
         data = await self._download(rel, image)
+        # The file's signed statement: the hub checks it with the keys compiled into its firmware.
+        statement = (
+            await self.releases.statement(rel, self._board_id, "app", image["name"])
+            if self._board_id
+            else None
+        )
         self._begin_install()
         try:
             try:
@@ -933,6 +1162,7 @@ class HubFirmwareUpdate(_FirmwareEntity):
                     size=len(data),
                     sha256=hashlib.sha256(data).hexdigest(),
                     replace_stock=replace,
+                    **({"release": statement} if statement else {}),
                 )
                 await upload(
                     hub, "firmware", data, int((begin or {}).get("chunk") or CHUNK), self._progress
@@ -1026,7 +1256,7 @@ class NcpFirmwareUpdate(_FirmwareEntity):
                     "is not an update, use the zigbee_rs_hub.ncp_update action"
                 )
             else:
-                summary = f"{rel.name}: {self._image['name']}"
+                summary = self._with_signature(f"{rel.name}: {self._image['name']}")
         self._attr_release_summary = summary
 
     async def _refresh(self, force: bool) -> None:
@@ -1043,6 +1273,8 @@ class NcpFirmwareUpdate(_FirmwareEntity):
         self._image = None
         if rel is None:
             self._note = f"No {NCP_TAG_PREFIX}* release of {NCP_REPOSITORY}"
+            return
+        if not await self._check_signature(rel):
             return
         manifest = await self.releases.manifest(rel)
         self._image = pick_h2_image(manifest) if chip == H2_CHIP else pick_ncp_image(manifest)
@@ -1061,9 +1293,11 @@ class NcpFirmwareUpdate(_FirmwareEntity):
             raise HomeAssistantError(
                 f"{image['name']}: {len(data)} B, the manifest says {image['size']}"
             )
+        role = "app" if image["board"] == H2_BOARD_ID else "file"
+        statement = await self.releases.statement(rel, image["board"], role, image["name"])
         self._begin_install()
         try:
-            await async_ncp_flash(self.hub, data, progress=self._progress)
+            await async_ncp_flash(self.hub, data, progress=self._progress, release=statement)
         finally:
             self._attr_in_progress = False
             self._attr_update_percentage = None

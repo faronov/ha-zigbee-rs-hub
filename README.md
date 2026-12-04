@@ -161,6 +161,22 @@ has, and the integration maps them 1:1 onto HA platforms.
   Ethernet or Wi-Fi). Hubs without the API get no entity: the S3 with the
   tables of 0.4.x (install 0.5.0 with the web flasher once), a lite hub on
   0.5.0's interim table.
+- **Release signatures** (both firmware entities; zigbee-rs-hub
+  [docs/release-signing.md](https://github.com/faronov/zigbee-rs-hub/blob/main/docs/release-signing.md)):
+  the release's `release-manifest.json.sig` is checked with the Ed25519
+  release keys shipped in this integration (`release_keys.py`), never with
+  anything from the release itself. With keys, a release is offered only
+  when its signature verifies (the summary says *signed, release key …*);
+  an unsigned release, a bad signature or an unknown key is not offered.
+  Without keys (until the maintainer adds them) releases are offered as
+  *signature not checked*. The file's signed statement from the release's
+  `image-signatures.json` goes with the upload (`release` in
+  `firmware/begin`, `ncp/update/begin`), so the hub checks it with the
+  keys of its own firmware too. The `ncp_update` action with a URL or a
+  path stays a local upload (the hub says `unauthenticated`). A hub whose
+  updater cannot check signatures (`firmware/status` `trust`; every
+  updater before signed releases) gets a repair issue explaining the one
+  USB reflash that fixes it.
 - **Radio firmware** (`update`, on the hub device) on hubs with the NCP
   updater (`ncp_update` in `maintenance`: the SONOFF Dongle Max's MG24
   through its Gecko bootloader, hub firmware 0.4.2 or newer; the Thread BR
