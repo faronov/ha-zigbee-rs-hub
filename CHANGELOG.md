@@ -12,6 +12,17 @@ the hub firmware each version needs.
 
 For the next hub release (API 1.11); older hubs keep working without it.
 
+- **Signed releases** (zigbee-rs-hub docs/release-signing.md): the hub
+  and radio firmware entities check the release's
+  `release-manifest.json.sig` with the Ed25519 keys shipped in the
+  integration (`release_keys.py`, empty until the keys exist: releases are
+  then offered as *signature not checked*). With keys, an unsigned release,
+  a signature that does not verify or one by an unknown key is not offered;
+  a release signed with the next key (a rotation) is. The file's signed
+  statement goes with the upload, so the hub checks it too; a local
+  `ncp_update` upload stays possible. A repair issue tells when the hub's
+  updater cannot check signatures (the 0.1.0 updaters of hub 0.5.x) and how
+  one USB reflash fixes it.
 - **Device firmware on 4 MB hubs:** the 4 MB Thread BR images after hub
   0.5.0 have the Zigbee OTA server without an image store, so their
   devices get **update** entities: Home Assistant streams the image while
