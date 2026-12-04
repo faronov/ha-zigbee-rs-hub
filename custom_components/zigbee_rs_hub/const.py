@@ -27,6 +27,13 @@ REQUEST_TIMEOUT: Final = 10.0
 COMMAND_TIMEOUT: Final = 20.0
 # Liveness request interval on an idle connection.
 KEEPALIVE: Final = 60.0
+# The largest message taken from the hub (a larger one closes the
+# connection, which is opened again). The hub's messages have no fixed size:
+# a subscription snapshot of 200 catalog devices with 17 entities each is
+# 1.95 MB, about 10 KB a device (hub docs/device-support.md 14.1 "Flow
+# control"); this leaves room for some 3 000 such devices. The hub sends a
+# snapshot as fragments; the limit is on the whole message.
+MAX_MESSAGE: Final = 32 * 1024 * 1024
 RECONNECT_MIN: Final = 1.0
 RECONNECT_MAX: Final = 60.0
 

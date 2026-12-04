@@ -342,6 +342,28 @@ async def test_reconnect_resyncs(
     await wait_for(hass, lambda: hass.states.get(temp_id).state == "18.5")
 
 
+async def test_an_oversized_message_reconnects(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    setup_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A message over `MAX_MESSAGE` closes the connection with a warning;
+    the integration connects again."""
+    conns = fake_hub.connections
+    with patch("custom_components.zigbee_rs_hub.api.MAX_MESSAGE", 64 * 1024):
+        # The patched limit applies to the next connection.
+        await fake_hub.drop()
+        await wait_for(hass, lambda: fake_hub.connections == conns + 1 and fake_hub.sockets)
+        big = {"type": "event", "id": 999, "seq": 1, "event": {"topic": "x", "pad": "x" * 100_000}}
+        for ws, _ in list(fake_hub.sockets):
+            await ws.send_json(big)
+        await wait_for(hass, lambda: fake_hub.connections >= conns + 2)
+    assert "sent a message over 65536 bytes" in caplog.text
+    temp_id = eid(hass, "sensor", TEMP_UID)
+    await wait_for(hass, lambda: hass.states.get(temp_id).state == "21.4")
+
+
 async def test_setup_retries_when_hub_is_down(
     hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry
 ) -> None:
