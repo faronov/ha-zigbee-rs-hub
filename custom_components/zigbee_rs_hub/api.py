@@ -16,7 +16,7 @@ from typing import Any
 
 import aiohttp
 
-from .const import KEEPALIVE, REQUEST_TIMEOUT
+from .const import KEEPALIVE, MAX_MESSAGE, REQUEST_TIMEOUT
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -104,7 +104,7 @@ class HubClient:
             self._ws = await self._session.ws_connect(
                 self.url,
                 timeout=aiohttp.ClientWSTimeout(ws_close=REQUEST_TIMEOUT),
-                max_msg_size=0,
+                max_msg_size=MAX_MESSAGE,
             )
         except (aiohttp.ClientError, TimeoutError, OSError) as err:
             raise CannotConnect(str(err)) from err
@@ -190,7 +190,19 @@ class HubClient:
             async for msg in self._ws:
                 if msg.type != aiohttp.WSMsgType.TEXT:
                     if msg.type == aiohttp.WSMsgType.ERROR:
-                        _LOGGER.debug("WebSocket error: %s", self._ws.exception())
+                        err = msg.data if isinstance(msg.data, BaseException) else None
+                        if (
+                            isinstance(err, aiohttp.WebSocketError)
+                            and err.code == aiohttp.WSCloseCode.MESSAGE_TOO_BIG
+                        ):
+                            _LOGGER.warning(
+                                "The hub at %s sent a message over %d bytes (%s); reconnecting",
+                                self.url,
+                                MAX_MESSAGE,
+                                err,
+                            )
+                        else:
+                            _LOGGER.debug("WebSocket error: %s", err or self._ws.exception())
                         break
                     continue
                 try:
@@ -200,6 +212,12 @@ class HubClient:
                     continue
                 if isinstance(frame, dict):
                     self._dispatch(frame)
+            else:
+                # The hub closes a client that fell behind (1013) and one
+                # whose requests it has no room for: it is connected again.
+                code = self._ws.close_code
+                if code not in (None, aiohttp.WSCloseCode.OK, aiohttp.WSCloseCode.GOING_AWAY):
+                    _LOGGER.info("The hub at %s closed the connection (%s)", self.url, code)
         except Exception:
             _LOGGER.exception("WebSocket reader failed")
         finally:
