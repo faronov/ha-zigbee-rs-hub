@@ -775,6 +775,14 @@
     "store_unavailable": {
       "title": "{hub} runs from RAM: devices paired now are lost at restart",
       "description": "The zigbee-rs hub {hub} could not open its storage at this boot: {error}. It runs on a store in RAM: whatever it saves now (devices paired, their changes, settings) is lost at its next restart. Until then the hub refuses to open joining: Permit join fails, and the action `zigbee_rs_hub.permit_join` with “Pair without storage” opens it anyway.\n\nRestart the hub. If its storage cannot be opened again, report it with the hub's log and diagnostics.\n\nThis issue goes when the hub boots with its storage."
+    },
+    "updater_keyless": {
+      "title": "{hub}: its updater cannot check release signatures",
+      "description": "The updater of {hub} ({updater}, board {board}) was built before releases were signed: it installs hub releases without checking their signature (`unchecked`). An updater is never replaced by an online update; only a USB reflash gives it the release key.\n\nReflash it once, keeping the hub's settings and network: the web flasher's **Update** (not Erase) of a signed release, or esptool's write of the release's `zrh-safeboot-…` file at the updater's offset (4 MB S3: 0x10000, 8 MB S3: 0x20000, lite edition: 0x10000). Home Assistant itself only installs releases whose signature it verifies, and uploads keep working meanwhile.\n\nThis issue goes once the hub reports a keyed updater."
+    },
+    "updater_other_keys": {
+      "title": "{hub}: its updater trusts other release keys",
+      "description": "The updater of {hub} ({updater}, board {board}) checks signatures with release keys that this hub firmware no longer has (a key rotation after it was installed): it would refuse online installs signed with the new key. Reflash the updater over USB from a current signed release (the web flasher's **Update**, which keeps settings and the network).\n\nThis issue goes once the hub reports a keyed updater."
     }
   },
   "exceptions": {
