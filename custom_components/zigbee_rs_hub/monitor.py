@@ -106,6 +106,7 @@ ISSUE_REMOVAL_FAILED = "removal_failed"
 ISSUE_STORE_ALMOST_FULL = "store_almost_full"
 ISSUE_STORE_FULL = "store_full"
 ISSUE_STORE_UNAVAILABLE = "store_unavailable"
+ISSUE_STORE_ERROR = "store_error"
 # The host store's `state` (`hub/system` `store`, the `store` event) → its
 # issue; `ok` has none. One issue per state: an ignored `almost_full` does
 # not hide `full`.
@@ -113,6 +114,8 @@ _STORE_ISSUES = {
     "almost_full": (ISSUE_STORE_ALMOST_FULL, ir.IssueSeverity.WARNING),
     "full": (ISSUE_STORE_FULL, ir.IssueSeverity.ERROR),
     "unavailable": (ISSUE_STORE_UNAVAILABLE, ir.IssueSeverity.ERROR),
+    # API 1.11: its compactions are stuck at a flash error.
+    "error": (ISSUE_STORE_ERROR, ir.IssueSeverity.ERROR),
 }
 _DEVICE_ISSUES = (
     ISSUE_DEFINITION_REFUSED,
@@ -870,7 +873,7 @@ class HubMonitor:
 
     @callback
     def _check_store(self, store: Any) -> None:
-        """The host store's issue: `almost_full`, `full` or `unavailable`; none for `ok`."""
+        """The host store's issue: `almost_full`, `full`, `unavailable` or `error`; none for `ok`."""
         self.store = store if isinstance(store, dict) else None
         wanted = _STORE_ISSUES.get(str((self.store or {}).get("state")))
         for kind, _severity in _STORE_ISSUES.values():
@@ -889,7 +892,9 @@ class HubMonitor:
                 "used": _kib(self.store.get("used_bytes")),
                 "capacity": _kib(self.store.get("capacity_bytes")),
                 "refused": str(refused) if isinstance(refused, int) else "0",
-                "error": str(self.store.get("error") or "unknown error"),
+                "error": str(
+                    self.store.get("compaction_error") or self.store.get("error") or "unknown error"
+                ),
             },
             severity=severity,
         )
@@ -949,7 +954,7 @@ class HubMonitor:
         if events != self._store_events and self.store is not None:
             state = self.store.get("state")
             store = {**store, "state": state}
-            if state == "unavailable":
+            if state in ("unavailable", "error"):
                 store["error"] = self.store.get("error", store.get("error"))
             else:
                 store.pop("error", None)

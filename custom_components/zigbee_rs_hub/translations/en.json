@@ -773,6 +773,10 @@
       "title": "The storage of {hub} is full: new devices are not saved",
       "description": "The zigbee-rs hub {hub} has no room left for its records ({used} of {capacity}, {fill_pct} %; {refused} refused since it started). New devices are not saved: a device paired now works until the hub restarts and is gone after it (the hub's web UI marks it “not saved”). Changes of devices, last values, rules and settings that would take more room are not saved either; frame counters and the network still are. Remove devices you no longer use to make room: what was refused is saved once it fits.\n\nThis issue goes when the storage has room again."
     },
+    "store_error": {
+      "title": "The storage of {hub} cannot compact: new devices may not be saved",
+      "description": "The zigbee-rs hub {hub} cannot compact its storage: {error}. Until a compaction succeeds, the hub refuses records that would take the room it keeps for compacting ({refused} refused since it started): a device it refuses works until the hub restarts and is gone after it (the hub's web UI marks it “not saved”). Frame counters, the network and deletes are still written, and the hub tries the compaction again as it writes records.\n\nIf this issue stays, download a backup of the hub (Settings › Backup) and report it with the hub's log and diagnostics. On a Linux hub, check its disk or SD card.\n\nThis issue goes when a compaction succeeds."
+    },
     "store_unavailable": {
       "title": "{hub} runs from RAM: devices paired now are lost at restart",
       "description": "The zigbee-rs hub {hub} could not open its storage at this boot: {error}. It runs on a store in RAM: whatever it saves now (devices paired, their changes, settings) is lost at its next restart. Until then the hub refuses to open joining: Permit join fails, and the action `zigbee_rs_hub.permit_join` with “Pair without storage” opens it anyway.\n\nRestart the hub. If its storage cannot be opened again, report it with the hub's log and diagnostics.\n\nThis issue goes when the hub boots with its storage."

@@ -21,6 +21,10 @@ For the next hub release (API 1.11); older hubs keep working without it.
   CI also runs the end-to-end tests against the hub's current candidate on
   the ZNP backend.
 
+- **Storage that cannot compact** (hub API 1.11): when the hub's store
+  state is `error` (its compactions are stuck at a flash error) a
+  `store_error` repair issue (error) says why and that devices it refuses
+  are not saved; it goes when a compaction succeeds.
 - **Device firmware on 4 MB hubs:** the 4 MB Thread BR images after hub
   0.5.0 have the Zigbee OTA server without an image store, so their
   devices get **update** entities: Home Assistant streams the image while

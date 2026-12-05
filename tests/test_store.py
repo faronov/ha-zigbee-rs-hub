@@ -104,7 +104,7 @@ def issue(hass: HomeAssistant, entry: MockConfigEntry, kind: str) -> ir.IssueEnt
 
 
 def store_issues(hass: HomeAssistant, entry: MockConfigEntry) -> list[str]:
-    kinds = ("store_almost_full", "store_full", "store_unavailable")
+    kinds = ("store_almost_full", "store_full", "store_unavailable", "store_error")
     return [k for k in kinds if issue(hass, entry, k) is not None]
 
 
@@ -273,6 +273,86 @@ async def test_an_older_hub_system_answer_does_not_undo_a_store_event(
     assert store_issues(hass, config_entry) == ["store_almost_full"]
     full = f"store_full_{config_entry.entry_id}"
     assert [e.data["action"] for e in updates if e.data["issue_id"] == full] == ["remove"]
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+CAUSE = "a value could not be read"
+STUCK = f"compaction stuck at a flash error: {CAUSE}"
+
+
+def stuck(fill_pct: int, **extra: Any) -> dict[str, Any]:
+    """`hub/system` `store` while its compactions are stuck (API 1.11)."""
+    return store("error", fill_pct, error=STUCK, compaction_error=CAUSE, **extra)
+
+
+async def test_stuck_compactions_raise_store_error(
+    hass: HomeAssistant, fake_hub: StoreHub, config_entry: MockConfigEntry
+) -> None:
+    fake_hub.api_version = "1.11"
+    fake_hub.store = store("ok", 60)
+    await setup(hass, config_entry)
+    await wait_for(hass, lambda: config_entry.runtime_data.monitor.store is not None)
+
+    # The event carries `error`; the `hub/system` read it sets off gives
+    # the bare cause (`compaction_error`) and the bytes.
+    fake_hub.store = stuck(88, refused=2)
+    await fake_hub.push(
+        "network", {"topic": "store", "state": "error", "fill_pct": 88, "error": STUCK}
+    )
+    await wait_for(hass, lambda: store_issues(hass, config_entry) == ["store_error"])
+    assert issue(hass, config_entry, "store_error").severity is ir.IssueSeverity.ERROR
+    await wait_for(
+        hass,
+        lambda: (
+            (placeholders := issue(hass, config_entry, "store_error").translation_placeholders)[
+                "error"
+            ]
+            == CAUSE
+            and placeholders["refused"] == "2"
+        ),
+    )
+
+    # A compaction succeeded: back to the fill's state.
+    fake_hub.store = store("almost_full", 82)
+    await fake_hub.push("network", {"topic": "store", "state": "almost_full", "fill_pct": 82})
+    await wait_for(hass, lambda: store_issues(hass, config_entry) == ["store_almost_full"])
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_an_answer_crossing_an_error_event_keeps_its_error(
+    hass: HomeAssistant, fake_hub: StoreHub, config_entry: MockConfigEntry
+) -> None:
+    fake_hub.api_version = "1.11"
+    fake_hub.store = store("ok", 60)
+    await setup(hass, config_entry)
+    monitor = config_entry.runtime_data.monitor
+    await wait_for(hass, lambda: monitor.store is not None)
+
+    # The connection's `hub/system` answer says `ok`; an `error` event
+    # comes before it.
+    fake_hub.hold = asyncio.Event()
+    fake_hub.held.clear()
+    hold = fake_hub.hold
+    await reconnect(hass, fake_hub, config_entry)
+    await wait_for(hass, fake_hub.held.is_set)
+    seen: list[dict[str, Any] | None] = []
+    check = monitor._check_store
+
+    def record(state: Any) -> None:
+        seen.append(dict(state) if isinstance(state, dict) else None)
+        check(state)
+
+    monitor._check_store = record
+    fake_hub.store = stuck(88)
+    await fake_hub.push(
+        "network", {"topic": "store", "state": "error", "fill_pct": 88, "error": STUCK}
+    )
+    await wait_for(hass, lambda: store_issues(hass, config_entry) == ["store_error"])
+    hold.set()
+    # The event, the held answer and a read after it.
+    await wait_for(hass, lambda: len(seen) >= 3)
+    assert all(s is not None and s["state"] == "error" and s.get("error") for s in seen), seen
+    assert store_issues(hass, config_entry) == ["store_error"]
     assert await hass.config_entries.async_unload(config_entry.entry_id)
 
 
