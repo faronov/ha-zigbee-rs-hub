@@ -893,7 +893,7 @@ class HubMonitor:
                 "capacity": _kib(self.store.get("capacity_bytes")),
                 "refused": str(refused) if isinstance(refused, int) else "0",
                 "error": str(
-                    self.store.get("error") or self.store.get("compaction_error") or "unknown error"
+                    self.store.get("compaction_error") or self.store.get("error") or "unknown error"
                 ),
             },
             severity=severity,
