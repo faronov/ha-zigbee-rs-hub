@@ -22,6 +22,45 @@ _LOGGER = logging.getLogger(__name__)
 
 type EventCallback = Callable[[dict[str, Any], int], None]
 
+# Hub API majors this integration speaks. `api_version` is `major.minor`;
+# minors only add fields and messages (device-support 14.1), a new major may
+# change or drop them: it is never taken for a later minor.
+SUPPORTED_API_MAJORS = frozenset({1})
+
+# What an API minor added that has no field of its own to test, by the
+# version that added it. Everything else is feature-tested (the key in
+# `hub/info`, the request answering `unsupported`).
+API_NETWORK = (1, 1)  # network/info, the `network` topic
+API_MAINTENANCE = (1, 2)  # hub/info `maintenance` once the NCP session is up
+API_BACKUP_SUMMARY = (1, 4)  # a failed restore answers `previous_backup`
+API_REMOVAL_WAIT = (1, 6)  # devices/remove waits for the device
+API_STORE_ANNOUNCED = (1, 11)  # hub/system `store.state` is what `store` events announced
+
+
+def parse_api_version(version: Any) -> tuple[int, int] | None:
+    """`(major, minor)` of an `api_version`; `None` when it is not `major.minor` numbers."""
+    parts = str(version).split(".")
+    if len(parts) < 2 or not all(p.isdigit() for p in parts[:2]):
+        return None
+    return int(parts[0]), int(parts[1])
+
+
+def api_supported(version: Any) -> bool:
+    """Whether this integration speaks the hub's API: its major is a supported one.
+
+    A hub that names no version (before `api_version` existed) speaks 1.0.
+    """
+    if version is None:
+        return True
+    parsed = parse_api_version(version)
+    return parsed is not None and parsed[0] in SUPPORTED_API_MAJORS
+
+
+def api_has(version: Any, since: tuple[int, int]) -> bool:
+    """Whether a hub of API `version` has what API `since` added: the same major, at least that minor."""
+    parsed = (1, 0) if version is None else parse_api_version(version)
+    return parsed is not None and parsed[0] == since[0] and parsed[1] >= since[1]
+
 
 class HubError(Exception):
     """Base error."""
@@ -33,6 +72,16 @@ class CannotConnect(HubError):
 
 class InvalidAuth(HubError):
     """The hub refused the token."""
+
+
+class UnsupportedApi(HubError):
+    """The hub speaks an API major this integration does not."""
+
+    def __init__(self, version: Any) -> None:
+        """Error for the hub's `api_version`."""
+        self.version = str(version)
+        self.supported = ", ".join(f"{m}.x" for m in sorted(SUPPORTED_API_MAJORS))
+        super().__init__(f"the hub speaks API {self.version}, this integration {self.supported}")
 
 
 class HubApiError(HubError):
@@ -119,6 +168,8 @@ class HubClient:
                 raise InvalidAuth(reply.get("message", "unauthorized"))
             if reply.get("type") != "auth_ok":
                 raise CannotConnect(f"unexpected auth reply {reply.get('type')}")
+            if not api_supported(reply.get("api_version")):
+                raise UnsupportedApi(reply.get("api_version"))
         except TimeoutError as err:
             await self._abort()
             raise CannotConnect("no answer to auth") from err

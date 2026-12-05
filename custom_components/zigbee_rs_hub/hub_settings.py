@@ -17,7 +17,7 @@ from typing import Any
 
 from homeassistant.core import callback
 
-from .api import HubClient, HubError
+from .api import API_MAINTENANCE, HubClient, HubError, api_has
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -35,13 +35,6 @@ SETTINGS_TIMEOUT = 30.0
 # hub/info `maintenance` appears once the NCP session is up (API 1.2): how
 # long a hub that has not got there yet is asked again, once a second.
 MAINTENANCE_WAIT = 120
-
-
-def _api_at_least(version: Any, major: int, minor: int) -> bool:
-    try:
-        return tuple(int(x) for x in str(version).split(".")[:2]) >= (major, minor)
-    except ValueError:
-        return False
 
 
 class HubSettings:
@@ -99,8 +92,8 @@ class HubSettings:
         network map) are read and the entities that need them are added.
         """
         await self._load(client)
-        if "maintenance" not in self.hub.info and _api_at_least(
-            self.hub.info.get("api_version"), 1, 2
+        if "maintenance" not in self.hub.info and api_has(
+            self.hub.info.get("api_version"), API_MAINTENANCE
         ):
             self.hub.entry.async_create_background_task(
                 self.hub.hass, self._await_maintenance(client), f"{DOMAIN} maintenance"

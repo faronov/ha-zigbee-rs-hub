@@ -31,7 +31,7 @@ from homeassistant.helpers.selector import (
 )
 from homeassistant.helpers.service_info.hassio import HassioServiceInfo
 
-from .api import CannotConnect, HubClient, HubError, InvalidAuth, hub_url
+from .api import CannotConnect, HubClient, HubError, InvalidAuth, UnsupportedApi, hub_url
 from .const import (
     BACKUP_INTERVAL_DEFAULT,
     BACKUP_KEEP_DEFAULT,
@@ -129,6 +129,8 @@ class ZigbeeRsHubConfigFlow(ConfigFlow, domain=DOMAIN):
             errors["base"] = "invalid_auth"
         except CannotConnect:
             errors["base"] = "cannot_connect"
+        except UnsupportedApi:
+            errors["base"] = "unsupported_api"
         except HubError:
             _LOGGER.exception("Unexpected answer from the hub")
             errors["base"] = "unknown"

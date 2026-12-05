@@ -91,6 +91,23 @@ async def test_user_flow_errors_then_success(hass: HomeAssistant, fake_hub: Fake
     await hass.config_entries.async_unload(result["result"].entry_id)
 
 
+async def test_user_flow_refuses_a_hub_api_major_it_does_not_speak(
+    hass: HomeAssistant, fake_hub: FakeHub
+) -> None:
+    fake_hub.api_version = "2.0"
+    result = await _start(hass)
+    data = {CONF_HOST: "127.0.0.1", CONF_PORT: fake_hub.port, CONF_TOKEN: TOKEN}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], data)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "unsupported_api"}
+
+    fake_hub.api_version = "1.11"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], data)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    await hass.config_entries.async_unload(result["result"].entry_id)
+
+
 async def test_user_flow_already_configured_updates_address(
     hass: HomeAssistant, fake_hub: FakeHub
 ) -> None:

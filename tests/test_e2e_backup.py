@@ -17,8 +17,8 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.zigbee_rs_hub import backup
+from custom_components.zigbee_rs_hub.api import API_BACKUP_SUMMARY, api_has
 from custom_components.zigbee_rs_hub.const import CONF_PATH, DOMAIN
-from custom_components.zigbee_rs_hub.hub import api_at_least
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_TOKEN
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -105,7 +105,7 @@ async def test_hubctl_backup_and_restore(hass: HomeAssistant, hub_entry: MockCon
     hub = entry.runtime_data
     reasons = [b["reason"] for b in hub.backups.backups]
     assert reasons.count("before_restore") == 1
-    if api_at_least(hub.info.get("api_version"), 1, 4):
+    if api_has(hub.info.get("api_version"), API_BACKUP_SUMMARY):
         # Hub 0.4.2: a summary without keys; the file comes from the request
         # its `kept` names.
         assert restored["previous_backup"]["kept"] in (
@@ -141,7 +141,7 @@ async def test_hubctl_backup_and_restore(hass: HomeAssistant, hub_entry: MockCon
         blocking=True,
         return_response=True,
     )
-    if api_at_least(hub.info.get("api_version"), 1, 4):
+    if api_has(hub.info.get("api_version"), API_BACKUP_SUMMARY):
         assert restored["previous_backup"]["kept"] == "network/backup/replaced"
         assert restored["previous_backup"]["ext_pan_id"].lower() == other
     assert restored["replaced_backup"] is not None
