@@ -104,7 +104,7 @@ def issue(hass: HomeAssistant, entry: MockConfigEntry, kind: str) -> ir.IssueEnt
 
 
 def store_issues(hass: HomeAssistant, entry: MockConfigEntry) -> list[str]:
-    kinds = ("store_almost_full", "store_full", "store_unavailable")
+    kinds = ("store_almost_full", "store_full", "store_unavailable", "store_error")
     return [k for k in kinds if issue(hass, entry, k) is not None]
 
 
@@ -273,6 +273,48 @@ async def test_an_older_hub_system_answer_does_not_undo_a_store_event(
     assert store_issues(hass, config_entry) == ["store_almost_full"]
     full = f"store_full_{config_entry.entry_id}"
     assert [e.data["action"] for e in updates if e.data["issue_id"] == full] == ["remove"]
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_stuck_compactions_raise_store_error(
+    hass: HomeAssistant, fake_hub: StoreHub, config_entry: MockConfigEntry
+) -> None:
+    fake_hub.api_version = "1.11"
+    fake_hub.store = store("ok", 60)
+    await setup(hass, config_entry)
+    await wait_for(hass, lambda: config_entry.runtime_data.monitor.store is not None)
+
+    # The event carries `error`; the `hub/system` read it sets off gives
+    # `compaction_error` and the bytes.
+    stuck = "flash read failed at 0x1f000"
+    fake_hub.store = store("error", 88, refused=2, error=stuck, compaction_error=stuck)
+    await fake_hub.push(
+        "network", {"topic": "store", "state": "error", "fill_pct": 88, "error": stuck}
+    )
+    await wait_for(hass, lambda: store_issues(hass, config_entry) == ["store_error"])
+    stuck_issue = issue(hass, config_entry, "store_error")
+    assert stuck_issue.severity is ir.IssueSeverity.ERROR
+    assert stuck_issue.translation_placeholders["error"] == stuck
+    await wait_for(
+        hass,
+        lambda: issue(hass, config_entry, "store_error").translation_placeholders["refused"] == "2",
+    )
+
+    # Without `error`, `compaction_error` says why.
+    fake_hub.store = store("error", 88, compaction_error="erase failed")
+    await reconnect(hass, fake_hub, config_entry)
+    await wait_for(
+        hass,
+        lambda: (
+            issue(hass, config_entry, "store_error").translation_placeholders["error"]
+            == "erase failed"
+        ),
+    )
+
+    # A compaction succeeded: back to the fill's state.
+    fake_hub.store = store("almost_full", 82)
+    await fake_hub.push("network", {"topic": "store", "state": "almost_full", "fill_pct": 82})
+    await wait_for(hass, lambda: store_issues(hass, config_entry) == ["store_almost_full"])
     assert await hass.config_entries.async_unload(config_entry.entry_id)
 
 
