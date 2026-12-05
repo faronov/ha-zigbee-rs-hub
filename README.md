@@ -486,6 +486,7 @@ the hub firmware ([zigbee-rs-hub releases](https://github.com/faronov/zigbee-rs-
 
 | Integration | Released with hub firmware | Hub firmware for all its features |
 |---|---|---|
+| 0.11.0 | — (this repository) | 0.6.0 (API 1.11: network health, catalog modes and the hub's own catalog download, the store's `error` state); CI runs against `hub-v0.6.0` too |
 | 0.10.0 | — (this repository) | 0.5.0 (API 1.10: crash reports, install codes, storage repairs, the Thread BR S3's updates through its updater); CI runs against `hub-v0.4.4` and `hub-v0.5.0` too |
 | 0.9.0 | — (this repository) | 0.4.4 (device removal waits for the device, API 1.6; older hubs remove at once) |
 | 0.8.0 | — (this repository) | 0.4.2 (as 0.7.0); device pictures: 0.1.8 |
@@ -517,14 +518,17 @@ What needs which hub firmware:
 | Backups in HA (`backup_now`, `restore_backup`, `list_backups`, `delete_backups`, Last backup sensor) | 0.1.3 (the replaced network's backup: 0.4.1 answers it, 0.4.2 summarises it) |
 | Hub firmware `update` entity (SONOFF Dongle Max) | 0.3.0 |
 | Hub firmware `update` entity (Thread BR S3, safeboot layout), Radio firmware for its H2 | 0.5.0 |
-| Hub firmware `update` entity (lite edition, HMG-01 Plus, safeboot table) | after 0.5.0 (the lite images' updater; the integration needs no change) |
+| Hub firmware `update` entity (lite edition, HMG-01 Plus, safeboot table) | 0.6.0 (the lite images' updater; the integration needs no change) |
 | Radio firmware `update` entity, `ncp_update` (SONOFF Dongle Max) | 0.4.2 |
 | Device pictures (option; `definition_model` in the device record) | 0.1.8 |
 | Removal that waits for the device (pending and failed removal repair issues with Force remove, `remove_device` `cancel`) | 0.4.4 (API 1.6); before, Delete device and `remove_device` (`force`) remove at once |
 | Crash reports (a repair issue per crash with its report, saving the report and core dump, Report on GitHub, `save_crash_report`) | 0.5.0 (API 1.7, `hub/crash`); before, the reset-reason crash issue |
 | `add_install_code` (EmberZNet and Z-Stack radios; not the zigbee-rs NCP yet) | 0.5.0 (API 1.10, maintenance feature `install_codes`) |
 | Storage repairs (almost full, full, not opened), Permit join refused without storage (**Pair without storage**) | 0.5.0 (API 1.10, `hub/system` `store.state`) |
-| Network health score sensor, Weak link binary sensors | the next hub release (API 1.11, maintenance feature `health`) |
+| Network health score sensor, Weak link binary sensors | 0.6.0 (API 1.11, maintenance feature `health`) |
+| Catalog left to hubs that download it themselves, background fetch of stale shards, catalog mode | 0.6.0 (API 1.11, `catalog/status` `mode`, `sync`); before, the integration fetches for every hub |
+| Repair issue for a store whose compactions are stuck (`store_error`) | 0.6.0 (API 1.11, `store.state` `error`) |
+| Device firmware `update` entities on 4 MB Thread BR hubs (streamed) | 0.6.0 (the 4 MB images' OTA server without an image store) |
 
 Use the newest hub release with the newest integration; the end-to-end
 tests run against the hub releases in the `e2e` job's matrix of
@@ -691,8 +695,8 @@ HUBCTL=$PWD/zigbee-rs-hub/target/debug/hubctl HUBCTL_BACKEND=ezsp \
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs ruff and
 pytest, the end-to-end tests on both backends against each hub release of
-the `e2e` job's matrix (`hub-v0.4.1`, `hub-v0.4.2`, `hub-v0.4.4` and
-`hub-v0.5.0`; the workflow input
+the `e2e` job's matrix (`hub-v0.4.1`, `hub-v0.4.2`, `hub-v0.4.4`,
+`hub-v0.5.0` and `hub-v0.6.0`; the workflow input
 `hub_ref` or the repository variable `HUB_REF` runs one ref instead),
 hassfest and the HACS validation.
 

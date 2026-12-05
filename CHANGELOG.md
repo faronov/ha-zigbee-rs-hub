@@ -10,7 +10,9 @@ the hub firmware each version needs.
 
 ## Unreleased
 
-For the next hub release (API 1.11); older hubs keep working without it.
+## 0.11.0 (2026-12-05)
+
+For hub 0.6.0 (API 1.11); older hubs keep working without what they lack.
 
 - **Hub API majors negotiated, not compared:** the integration speaks hub
   API 1.x and refuses a hub that answers another major (a future 2.0) with
@@ -19,14 +21,19 @@ For the next hub release (API 1.11); older hubs keep working without it.
   Version checks within 1.x are numeric per minor (1.10 is after 1.9) and
   live in one place (`api.py`); what a hub offers is still asked of the hub.
   CI also runs the end-to-end tests against the hub's current candidate on
-  the ZNP backend.
-
+  the ZNP backend, and against `hub-v0.6.0`.
+- **WebSocket messages up to 32 MiB** (before: no limit). The hub's
+  largest message, a subscription snapshot, is about 2 MB for 200
+  catalog devices. A larger one closes the connection with a warning and
+  the integration connects again; a close by the hub other than a normal
+  one (1013: the client fell behind or its requests found no room) is
+  logged with its code.
 - **Storage that cannot compact** (hub API 1.11): when the hub's store
   state is `error` (its compactions are stuck at a flash error) a
   `store_error` repair issue (error) says why and that devices it refuses
   are not saved; it goes when a compaction succeeds.
-- **Device firmware on 4 MB hubs:** the 4 MB Thread BR images after hub
-  0.5.0 have the Zigbee OTA server without an image store, so their
+- **Device firmware on 4 MB hubs:** the 4 MB Thread BR images from hub
+  0.6.0 have the Zigbee OTA server without an image store, so their
   devices get **update** entities: Home Assistant streams the image while
   the device downloads, as for the lite edition. No code change was
   needed.
@@ -35,7 +42,7 @@ For the next hub release (API 1.11); older hubs keep working without it.
   entities instead of at the bottom under *Diagnostic*. Home Assistant's
   device information card has no place for a picture.
 - **Lite edition hubs** (HamGeek HMG-01 Plus, `zrh-lite`, `zrh-lite-znp`;
-  hub firmware after 0.5.0, on the lite safeboot table): the **Hub
+  hub firmware 0.6.0, on the lite safeboot table): the **Hub
   firmware** entity updates them through their updater as it does the
   Thread BR S3: the release's `hmg01-plus` or `hmg01-plus-znp` image, as
   `firmware/status` names it. Tests with a lite hub (the ZNP image chosen,
