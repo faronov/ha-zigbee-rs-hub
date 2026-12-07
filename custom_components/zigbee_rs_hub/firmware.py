@@ -34,8 +34,9 @@ signature or an unknown key is not offered. Without keys releases are
 file's signed statement (`image-signatures.json`) goes with the upload
 (`release` in `firmware/begin`, `ncp/update/begin`), so the hub checks it
 against the keys compiled into its own firmware too. A hub whose updater
-has no key (`firmware/status` `trust`, the 0.1.0 updaters) gets a repair
-issue: only a USB reflash of the updater gives it one.
+has no key (`firmware/status` `trust`; the 0.1.x updaters of hub 0.5.0
+and 0.6.0) gets a repair issue: only a USB reflash of the updater gives it
+one.
 
 NCP: a hub with the NCP updater (`ncp/*`, maintenance feature
 `ncp_update`: the Dongle Max's MG24 through its Gecko bootloader,
@@ -873,7 +874,7 @@ async def _restored(hub: ZigbeeRsHub) -> dict[str, Any]:
 def updater_trust(status: dict[str, Any]) -> str | None:
     """`keyed`, `keyless` or `other_keys` for a hub on the safeboot layout; `None` otherwise.
 
-    A hub that reports no `trust` (0.5.x) runs the 0.1.0 updater, which has no key.
+    A hub that reports no `trust` (0.6.0 and earlier) runs a 0.1.x updater, which has no key.
     """
     if status.get("method") != "safeboot":
         return None

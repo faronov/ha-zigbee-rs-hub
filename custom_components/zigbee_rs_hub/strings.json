@@ -787,7 +787,7 @@
     },
     "updater_keyless": {
       "title": "{hub}: its updater cannot check release signatures",
-      "description": "The updater of {hub} ({updater}, board {board}) was built before releases were signed: it installs hub releases without checking their signature (`unchecked`). An updater is never replaced by an online update; only a USB reflash gives it the release key.\n\nReflash it once, keeping the hub's settings and network: the web flasher's **Update** (not Erase) of a signed release, or esptool's write of the release's `zrh-safeboot-…` file at the updater's offset (4 MB S3: 0x10000, 8 MB S3: 0x20000, lite edition: 0x10000). Home Assistant itself only installs releases whose signature it verifies, and uploads keep working meanwhile.\n\nThis issue goes once the hub reports a keyed updater."
+      "description": "The updater of {hub} ({updater}, board {board}) was built before releases were signed: it installs hub releases without checking their signature (`unchecked`). An updater is never replaced by an online update; only a USB reflash gives it the release key.\n\nReflash it once, keeping the hub's settings and network: the web flasher's **Update** (not Erase) of a signed release, or esptool's write of the release's `zrh-safeboot-…` file at the updater's offset (8 MB S3: 0x20000; every other board: 0x10000). Home Assistant itself only installs releases whose signature it verifies, and uploads keep working meanwhile.\n\nThis issue goes once the hub reports a keyed updater (a hub on 0.6.0 or earlier reports none: update it too)."
     },
     "updater_other_keys": {
       "title": "{hub}: its updater trusts other release keys",

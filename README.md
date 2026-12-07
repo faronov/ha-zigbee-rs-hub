@@ -165,18 +165,20 @@ has, and the integration maps them 1:1 onto HA platforms.
   [docs/release-signing.md](https://github.com/faronov/zigbee-rs-hub/blob/main/docs/release-signing.md)):
   the release's `release-manifest.json.sig` is checked with the Ed25519
   release keys shipped in this integration (`release_keys.py`), never with
-  anything from the release itself. With keys, a release is offered only
-  when its signature verifies (the summary says *signed, release key …*);
-  an unsigned release, a bad signature or an unknown key is not offered.
-  Without keys (until the maintainer adds them) releases are offered as
-  *signature not checked*. The file's signed statement from the release's
+  anything from the release itself: the current key `9f5af66f6b888699`
+  and the next one, `67bc87d9f9844409` (a rotation). A release is offered
+  only when its signature verifies (the summary says *signed, release key
+  …*); an unsigned release (hub 0.6.0 and NCP 0.1.8 and earlier), a bad
+  signature or an unknown key is not offered: older releases are installed
+  by hand (the web flasher, or the `ncp_update` action for the radio). The
+  file's signed statement from the release's
   `image-signatures.json` goes with the upload (`release` in
   `firmware/begin`, `ncp/update/begin`), so the hub checks it with the
   keys of its own firmware too. The `ncp_update` action with a URL or a
   path stays a local upload (the hub says `unauthenticated`). A hub whose
-  updater cannot check signatures (`firmware/status` `trust`; every
-  updater before signed releases) gets a repair issue explaining the one
-  USB reflash that fixes it.
+  updater cannot check signatures (`firmware/status` `trust`; the
+  `zrh-safeboot` 0.1.x of hub 0.5.0 and 0.6.0, and of builds before the
+  keys) gets a repair issue explaining the one USB reflash that fixes it.
 - **Radio firmware** (`update`, on the hub device) on hubs with the NCP
   updater (`ncp_update` in `maintenance`: the SONOFF Dongle Max's MG24
   through its Gecko bootloader, hub firmware 0.4.2 or newer; the Thread BR
@@ -502,6 +504,7 @@ the hub firmware ([zigbee-rs-hub releases](https://github.com/faronov/zigbee-rs-
 
 | Integration | Released with hub firmware | Hub firmware for all its features |
 |---|---|---|
+| next (signed releases) | — (this repository) | 0.7.0, the first signed hub release (and a signed NCP release for the radio entity): releases up to hub 0.6.0 and NCP 0.1.8 are unsigned and not offered |
 | 0.11.0 | — (this repository) | 0.6.0 (API 1.11: network health, catalog modes and the hub's own catalog download, the store's `error` state); CI runs against `hub-v0.6.0` too |
 | 0.10.0 | — (this repository) | 0.5.0 (API 1.10: crash reports, install codes, storage repairs, the Thread BR S3's updates through its updater); CI runs against `hub-v0.4.4` and `hub-v0.5.0` too |
 | 0.9.0 | — (this repository) | 0.4.4 (device removal waits for the device, API 1.6; older hubs remove at once) |

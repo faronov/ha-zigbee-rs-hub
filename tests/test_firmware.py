@@ -10,12 +10,15 @@ import json
 from pathlib import Path
 from typing import Any
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.zigbee_rs_hub import firmware
+from custom_components.zigbee_rs_hub import firmware, release_keys as release_keys_module
 from custom_components.zigbee_rs_hub.const import CONF_REPLACE_STOCK, DOMAIN
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant, State
@@ -41,6 +44,13 @@ def fast_flash(monkeypatch: pytest.MonkeyPatch) -> None:
     """Poll the NCP flash quickly."""
     monkeypatch.setattr(firmware, "FLASH_POLL", 0.01)
     monkeypatch.setattr(firmware, "UPDATER_POLL", 0.01)
+
+
+@pytest.fixture(autouse=True)
+def no_release_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The update mechanics are tested on unsigned fake releases: no anchors unless a test asks for them
+    (`release_keys`, `shipped_keys`)."""
+    monkeypatch.setattr(firmware, "RELEASE_KEYS", ())
 
 
 @pytest.fixture
@@ -789,6 +799,8 @@ async def test_rotation_a_release_signed_with_the_next_key_is_offered(
     ("release", "why"),
     [
         ("unsigned", "is not signed"),
+        # The keys this integration ships (release_keys.py): hub 0.6.0 and earlier are unsigned.
+        ("unsigned, shipped keys", "is not signed"),
         ("stranger", "does not trust"),
         ("tampered", "does not verify"),
     ],
@@ -799,12 +811,17 @@ async def test_an_unsigned_or_wrongly_signed_release_is_not_offered(
     config_entry: MockConfigEntry,
     github: FakeGithub,
     release_keys: tuple[Ed25519PrivateKey, Ed25519PrivateKey],
+    monkeypatch: pytest.MonkeyPatch,
     release: str,
     why: str,
 ) -> None:
     current, _ = release_keys
     fake_hub.maint.dongle("0.4.1")
-    if release == "unsigned":
+    if release == "unsigned, shipped keys":
+        monkeypatch.setattr(firmware, "RELEASE_KEYS", release_keys_module.RELEASE_KEYS)
+        for raw in firmware.trusted_keys():
+            Ed25519PublicKey.from_public_bytes(raw)
+    if release.startswith("unsigned"):
         publish_hub(github, "0.4.2")
     else:
         stranger = Ed25519PrivateKey.generate()
