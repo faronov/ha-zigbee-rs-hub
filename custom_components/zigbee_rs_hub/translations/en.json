@@ -784,6 +784,14 @@
     "unsupported_api": {
       "title": "{hub} speaks an unsupported hub API",
       "description": "The zigbee-rs hub {hub} answers with hub API {version}; this version of the integration speaks API {supported}. A new major API version may change or drop what this integration relies on, so it does not connect.\n\nUpdate the zigbee-rs hub integration (HACS) to a version made for this hub, or install a hub release this integration supports. The integration keeps trying to connect; this issue goes when it can."
+    },
+    "updater_keyless": {
+      "title": "{hub}: its updater cannot check release signatures",
+      "description": "The updater of {hub} ({updater}, board {board}) was built before releases were signed: it installs hub releases without checking their signature (`unchecked`). An updater is never replaced by an online update; only a USB reflash gives it the release key.\n\nReflash only the updater once, from a signed release, keeping the hub's settings and network: `esptool --chip {chip} -p PORT write-flash {offset} {file}` (no erase). On the Thread BR board the web flasher's **Update** (not Erase) does the same; the web flasher installs the other boards (HMG-01 Plus, Zigbee Bridge Pro, AVATTO GW90-TI, ZBBridge-PR2) only with an erase, which loses settings and network. Home Assistant itself only installs releases whose signature it verifies, and uploads keep working meanwhile.\n\nThis issue goes once the hub reports a keyed updater (a hub on 0.6.0 or earlier reports none: update it too)."
+    },
+    "updater_other_keys": {
+      "title": "{hub}: its updater trusts other release keys",
+      "description": "The updater of {hub} ({updater}, board {board}) checks signatures with release keys that this hub firmware no longer has (a key rotation after it was installed): it would refuse online installs signed with the new key. Reflash only the updater over USB from a current signed release: `esptool --chip {chip} -p PORT write-flash {offset} {file}` (no erase; on the Thread BR board also the web flasher's **Update**, not Erase).\n\nThis issue goes once the hub reports a keyed updater."
     }
   },
   "exceptions": {

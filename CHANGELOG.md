@@ -10,6 +10,27 @@ the hub firmware each version needs.
 
 ## Unreleased
 
+For hub 0.7.0 and NCP releases signed with the release key; release it
+only after signed `hub-v…` and `ncp-v…` releases exist (with keys, an
+unsigned release is not offered).
+
+- **Signed releases** (zigbee-rs-hub docs/release-signing.md): the hub
+  and radio firmware entities check the release's
+  `release-manifest.json.sig` with the Ed25519 keys shipped in the
+  integration (`release_keys.py`: the current key `9f5af66f6b888699` and
+  the next one, `67bc87d9f9844409`, kept offline for a rotation). An
+  unsigned release (hub 0.6.0 and earlier, NCP 0.1.8 and earlier), a
+  signature that does not verify or one by an unknown key is not offered;
+  a release signed with the next key (a rotation) is. A signed manifest
+  must name the release it is attached to (tag and repository: an old
+  signed manifest under a newer tag is refused), and a release older than
+  the installed firmware is never offered. The image's SHA-256 comes from
+  the signed manifest alone. The file's signed statement goes with
+  the upload, so the hub checks it too; a local `ncp_update` upload stays
+  possible. A repair issue tells when the hub's updater cannot check
+  signatures (the keyless `zrh-safeboot` 0.1.x of hub 0.5.0 and 0.6.0) and
+  how one USB reflash fixes it.
+
 ## 0.11.0 (2026-12-05)
 
 For hub 0.6.0 (API 1.11); older hubs keep working without what they lack.
