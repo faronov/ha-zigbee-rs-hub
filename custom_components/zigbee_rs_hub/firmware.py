@@ -295,6 +295,24 @@ def pick_ncp_image(manifest: dict[str, Any]) -> dict[str, Any] | None:
     return found[0] if len(found) == 1 else None
 
 
+def statement_fields(text: str) -> dict[str, str]:
+    """The `key value` lines of a release statement (`zigbee-rs-release-image 1` first)."""
+    lines = text.split("\n")
+    if not lines or lines[0] != "zigbee-rs-release-image 1":
+        return {}
+    return dict(line.split(" ", 1) for line in lines[1:] if " " in line)
+
+
+def older(offered: str | None, installed: str | None) -> bool:
+    """`offered` is older than `installed` (both versions; unknown or unparsable: not older)."""
+    if not offered or not installed:
+        return False
+    try:
+        return AwesomeVersion(offered) < AwesomeVersion(installed)
+    except AwesomeVersionException:
+        return False
+
+
 def trusted_keys() -> list[bytes]:
     """The release keys of this integration (`release_keys.py`), raw."""
     return [bytes.fromhex(k) for k in RELEASE_KEYS]
@@ -481,16 +499,26 @@ class Releases:
         kid = verify_detached(
             await self.manifest_bytes(rel), self._files[key], keys, f"{rel.tag} {SIGNATURE}"
         )
+        # The signature covers the manifest, not the release it is attached to: an old signed
+        # manifest under a newer tag (or another repository's) is refused.
+        manifest = await self.manifest(rel)
+        if manifest.get("tag") != rel.tag or manifest.get("repository") != self.repository:
+            raise SignatureError(
+                f"{rel.tag}: the signed manifest is {manifest.get('tag')!r} of "
+                f"{manifest.get('repository')!r}, not {rel.tag} of {self.repository}"
+            )
         return Signature("verified", kid)
 
     async def statement(
-        self, rel: Release, board: str, role: str, name: str
+        self, rel: Release, board: str, role: str, name: str, sha256: Any = None
     ) -> dict[str, Any] | None:
         """The signed statement of the file `name` (`board`, `role`), or `None`.
 
         From the release's `image-signatures.json`, for the hub's own check of
-        the upload (`release`); checked here first when this integration has
-        keys. `None`: the release has none.
+        the upload (`release`); checked here first: its lines must name this
+        repository, the release's tag, `board`, `role`, `name` (and `sha256`
+        when given), and its signature must verify when this integration has
+        keys (`SignatureError`). `None`: the release has none.
         """
         if IMAGES not in rel.assets:
             return None
@@ -510,6 +538,20 @@ class Releases:
                 and isinstance(entry.get("statement"), str)
                 and f"\nname {name}\n" in entry["statement"]
             ):
+                lines = statement_fields(entry["statement"])
+                wanted = {
+                    "repository": self.repository,
+                    "tag": rel.tag,
+                    "board": board,
+                    "role": role,
+                    "name": name,
+                } | ({"sha256": sha256.lower()} if isinstance(sha256, str) else {})
+                wrong = [k for k, v in wanted.items() if lines.get(k) != v]
+                if wrong:
+                    raise SignatureError(
+                        f"{rel.tag} {IMAGES}: the statement of {name} names another "
+                        + ", ".join(f"{k} ({lines.get(k)!r})" for k in wrong)
+                    )
                 if keys := trusted_keys():
                     verify_detached(
                         entry["statement"].encode(),
@@ -533,8 +575,25 @@ class Releases:
             self._files[key] = sums
         return self._files[key]
 
-    async def fetch(self, rel: Release, name: str, size_max: int, sha256: Any) -> bytes:
-        """A release file, checked against the manifest's SHA-256 and `SHA256SUMS`."""
+    async def fetch(
+        self, rel: Release, name: str, size_max: int, sha256: Any, verified: bool = False
+    ) -> bytes:
+        """A release file, checked against the manifest's SHA-256 and `SHA256SUMS`.
+
+        `verified` (the manifest's signature verified): against the signed manifest's SHA-256
+        alone, which must be there; the unsigned `SHA256SUMS` is not used.
+        """
+        if verified:
+            if not isinstance(sha256, str) or len(sha256) != 64:
+                raise HomeAssistantError(
+                    f"{name}: {rel.tag}'s signed manifest has no SHA-256 for it"
+                )
+            data = await self._asset(rel, name, size_max)
+            if hashlib.sha256(data).hexdigest() != sha256.lower():
+                raise HomeAssistantError(
+                    f"{name}: the download's SHA-256 differs from the signed manifest"
+                )
+            return data
         listed = (await self.sums(rel)).get(name)
         if listed is None:
             raise HomeAssistantError(f"{name} is not in {rel.tag}'s {SUMS}")
@@ -884,6 +943,26 @@ def updater_trust(status: dict[str, Any]) -> str | None:
     return "keyless"
 
 
+# The updater's file suffix, chip and `factory` offset per release board (zigbee-rs-hub
+# docs/release-signing.md, "Hubs installed before signing").
+UPDATER_FILES = (
+    ("thread-br-s3-hub-8mb", "8mb", "esp32s3", "0x20000"),
+    ("thread-br-s3-hub-4mb", "4mb", "esp32s3", "0x10000"),
+    ("hmg01-plus", "lite", "esp32", "0x10000"),
+    ("zbbridge-pro", "zbbp", "esp32", "0x10000"),
+    ("avatto-gw90", "gw90", "esp32", "0x10000"),
+    ("sonoff-zbbridge-pr2", "pr2", "esp32s3", "0x10000"),
+)
+
+
+def updater_reflash(board: str) -> dict[str, str]:
+    """The repair issue's placeholders for writing only the updater of `board` over USB."""
+    for prefix, suffix, chip, offset in UPDATER_FILES:
+        if board.startswith(prefix):
+            return {"chip": chip, "offset": offset, "file": f"zrh-safeboot-VERSION-{suffix}.bin"}
+    return {"chip": "CHIP", "offset": "FACTORY_OFFSET", "file": "zrh-safeboot-VERSION-BOARD.bin"}
+
+
 @callback
 def updater_issue(hass: HomeAssistant, hub: ZigbeeRsHub, status: dict[str, Any]) -> None:
     """A repair issue while the hub's updater cannot check release signatures.
@@ -906,6 +985,7 @@ def updater_issue(hass: HomeAssistant, hub: ZigbeeRsHub, status: dict[str, Any])
             "hub": hub.entry.title,
             "updater": str(status.get("safeboot") or "unknown"),
             "board": str(status.get("board") or "unknown"),
+            **updater_reflash(str(status.get("board") or "")),
         },
         learn_more_url=f"{SIGNING_DOC}#hubs-installed-before-signing-keyless-updaters",
     )
@@ -1009,6 +1089,11 @@ class _FirmwareEntity(UpdateEntity):
             return False
         return True
 
+    @property
+    def _verified(self) -> bool:
+        """The offered release's manifest signature verified with this integration's keys."""
+        return self._signature is not None and self._signature.state == "verified"
+
     def _with_signature(self, summary: str) -> str:
         return f"{summary} ({self._signature.text()})" if self._signature is not None else summary
 
@@ -1093,11 +1178,17 @@ class HubFirmwareUpdate(_FirmwareEntity):
         if board is None:
             self._note = f"{rel.tag} has no single image for this hub ({family or 'unknown image'})"
             return
+        installed = hub_version(self.hub.info.get("name"))
+        if older(rel.version, installed):
+            self._note = f"{rel.tag} is older than the installed {installed}: not offered"
+            return
         self._image = board["files"]["app"]
         self._board_id = board.get("id")
 
     async def _download(self, rel: Release, image: dict[str, Any]) -> bytes:
-        data = await self.releases.fetch(rel, image["name"], HUB_IMAGE_MAX, image.get("sha256"))
+        data = await self.releases.fetch(
+            rel, image["name"], HUB_IMAGE_MAX, image.get("sha256"), self._verified
+        )
         if isinstance(image.get("size"), int) and len(data) != image["size"]:
             raise HomeAssistantError(
                 f"{image['name']}: {len(data)} B, the manifest says {image['size']}"
@@ -1151,7 +1242,9 @@ class HubFirmwareUpdate(_FirmwareEntity):
         data = await self._download(rel, image)
         # The file's signed statement: the hub checks it with the keys compiled into its firmware.
         statement = (
-            await self.releases.statement(rel, self._board_id, "app", image["name"])
+            await self.releases.statement(
+                rel, self._board_id, "app", image["name"], image.get("sha256")
+            )
             if self._board_id
             else None
         )
@@ -1279,6 +1372,12 @@ class NcpFirmwareUpdate(_FirmwareEntity):
             return
         manifest = await self.releases.manifest(rel)
         self._image = pick_h2_image(manifest) if chip == H2_CHIP else pick_ncp_image(manifest)
+        installed = (
+            (version_of(self._fw, pre_release=True) or self._fw) if self._runs_zrhp else None
+        )
+        if self._image is not None and older(self._offered, installed):
+            self._note = f"{rel.tag} is older than the installed {installed}: not offered"
+            self._image = None
 
     async def async_install(self, version: str | None, backup: bool, **kwargs: Any) -> None:
         """Download and check the release's GBL; the hub flashes it."""
@@ -1289,13 +1388,17 @@ class NcpFirmwareUpdate(_FirmwareEntity):
             )
         if version is not None and version != offered:
             raise HomeAssistantError(f"only the newest release ({offered}) can be installed")
-        data = await self.releases.fetch(rel, image["name"], NCP_IMAGE_MAX, image.get("sha256"))
+        data = await self.releases.fetch(
+            rel, image["name"], NCP_IMAGE_MAX, image.get("sha256"), self._verified
+        )
         if isinstance(image.get("size"), int) and len(data) != image["size"]:
             raise HomeAssistantError(
                 f"{image['name']}: {len(data)} B, the manifest says {image['size']}"
             )
         role = "app" if image["board"] == H2_BOARD_ID else "file"
-        statement = await self.releases.statement(rel, image["board"], role, image["name"])
+        statement = await self.releases.statement(
+            rel, image["board"], role, image["name"], image.get("sha256")
+        )
         self._begin_install()
         try:
             await async_ncp_flash(self.hub, data, progress=self._progress, release=statement)

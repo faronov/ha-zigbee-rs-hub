@@ -715,14 +715,25 @@ def release_keys(monkeypatch: pytest.MonkeyPatch) -> tuple[Ed25519PrivateKey, Ed
 
 
 def publish_signed_hub(
-    github: FakeGithub, key: Ed25519PrivateKey, version: str = "0.4.2", tamper: bool = False
+    github: FakeGithub,
+    key: Ed25519PrivateKey,
+    version: str = "0.4.2",
+    tamper: bool = False,
+    published_as: str | None = None,
+    statement_tag: str | None = None,
+    files: dict[str, bytes] | None = None,
 ) -> str:
-    """A signed hub release (manifest signature and the Dongle Max app's statement); its statement."""
+    """A signed hub release (manifest signature and the Dongle Max app's statement); its statement.
+
+    `published_as`: the GitHub release's tag, when not the manifest's (an old signed manifest
+    republished under a newer tag); `statement_tag`: the tag the statement names; `files`: more
+    assets (an `SHA256SUMS` of its own).
+    """
     tag = f"hub-v{version}"
     manifest = hub_manifest(version, APP) | {"repository": HUB_REPO}
     raw = json.dumps(manifest).encode()
     name = f"zrh-donglem-{version}-app.bin"
-    text = _statement(HUB_REPO, tag, "sonoff-dongle-max", "app", name, APP)
+    text = _statement(HUB_REPO, statement_tag or tag, "sonoff-dongle-max", "app", name, APP)
     images = {
         "format": 1,
         "repository": HUB_REPO,
@@ -739,7 +750,7 @@ def publish_signed_hub(
     }
     github.add(
         HUB_REPO,
-        tag,
+        published_as or tag,
         {
             "release-manifest.json": raw,
             "release-manifest.json.sig": json.dumps(
@@ -747,6 +758,7 @@ def publish_signed_hub(
             ).encode(),
             "image-signatures.json": json.dumps(images).encode(),
             name: APP,
+            **(files or {}),
         },
     )
     return text
@@ -774,6 +786,72 @@ async def test_a_signed_hub_release_is_offered_and_its_statement_goes_to_the_hub
     release = fake_hub.calls("firmware/begin")[0]["release"]
     assert release["statement"] == text
     assert release["signature"]["key_id"] == firmware.key_id(_raw(current))
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_a_signed_manifest_under_another_tag_or_an_older_release_is_not_offered(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    github: FakeGithub,
+    release_keys: tuple[Ed25519PrivateKey, Ed25519PrivateKey],
+) -> None:
+    current, _ = release_keys
+    fake_hub.maint.dongle("0.4.3")
+    # 0.4.2's validly signed manifest and signature republished as hub-v0.9.9.
+    publish_signed_hub(github, current, published_as="hub-v0.9.9")
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_OFF, "0.4.3")
+    assert "the signed manifest is 'hub-v0.4.2'" in st.attributes["release_summary"]
+    with pytest.raises(HomeAssistantError):
+        await _install(hass, entity_id)
+    # The real 0.4.2, signed and older than the installed 0.4.3: not offered either.
+    github.releases[HUB_REPO].clear()
+    publish_signed_hub(github, current)
+    st = await _check(hass, entity_id)
+    assert st.state == STATE_OFF
+    assert "older than the installed 0.4.3" in st.attributes["release_summary"]
+    assert not fake_hub.calls("firmware/begin")
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_a_statement_of_another_release_is_not_passed_on(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    github: FakeGithub,
+    release_keys: tuple[Ed25519PrivateKey, Ed25519PrivateKey],
+) -> None:
+    current, _ = release_keys
+    fake_hub.maint.dongle("0.4.1")
+    publish_signed_hub(github, current, statement_tag="hub-v0.3.0")
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    assert (await _check(hass, entity_id)).state == STATE_ON
+    with pytest.raises(HomeAssistantError, match="names another tag"):
+        await _install(hass, entity_id)
+    assert not fake_hub.calls("firmware/begin")
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_a_verified_release_is_checked_against_its_signed_manifest_only(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    github: FakeGithub,
+    release_keys: tuple[Ed25519PrivateKey, Ed25519PrivateKey],
+) -> None:
+    current, _ = release_keys
+    fake_hub.maint.dongle("0.4.1")
+    # An SHA256SUMS that lists nothing: the signed manifest's SHA-256 is the check.
+    publish_signed_hub(github, current, files={"SHA256SUMS": b""})
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    assert (await _check(hass, entity_id)).state == STATE_ON
+    await _install(hass, entity_id)
+    assert fake_hub.maint.fw_written == APP
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 
@@ -938,6 +1016,26 @@ async def test_a_local_ncp_upload_stays_possible_without_a_statement(
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 
+@pytest.mark.parametrize(
+    ("board", "chip", "offset", "suffix"),
+    [
+        ("thread-br-s3-hub-8mb-opi", "esp32s3", "0x20000", "8mb"),
+        ("hmg01-plus-znp", "esp32", "0x10000", "lite"),
+        ("zbbridge-pro", "esp32", "0x10000", "zbbp"),
+        ("avatto-gw90", "esp32", "0x10000", "gw90"),
+        ("sonoff-zbbridge-pr2", "esp32s3", "0x10000", "pr2"),
+    ],
+)
+def test_the_repair_names_each_boards_updater_file_and_offset(
+    board: str, chip: str, offset: str, suffix: str
+) -> None:
+    assert firmware.updater_reflash(board) == {
+        "chip": chip,
+        "offset": offset,
+        "file": f"zrh-safeboot-VERSION-{suffix}.bin",
+    }
+
+
 async def test_a_keyless_updater_raises_a_repair_issue(
     hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
 ) -> None:
@@ -952,6 +1050,12 @@ async def test_a_keyless_updater_raises_a_repair_issue(
     assert issue is not None
     assert issue.translation_key == "updater_keyless"
     assert issue.translation_placeholders["updater"] == "zrh-safeboot-0.1.0"
+    # The board's own updater file and offset (4 MB S3).
+    assert {k: issue.translation_placeholders[k] for k in ("chip", "offset", "file")} == {
+        "chip": "esp32s3",
+        "offset": "0x10000",
+        "file": "zrh-safeboot-VERSION-4mb.bin",
+    }
     assert "release-signing.md" in issue.learn_more_url
     # A rotation it predates.
     fake_hub.maint.firmware["trust"] = {
