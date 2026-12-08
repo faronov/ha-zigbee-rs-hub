@@ -21,8 +21,11 @@ unsigned release is not offered).
   the next one, `67bc87d9f9844409`, kept offline for a rotation). An
   unsigned release (hub 0.6.0 and earlier, NCP 0.1.8 and earlier), a
   signature that does not verify or one by an unknown key is not offered;
-  a release signed with the next key (a rotation) is. The image's SHA-256
-  comes from the signed manifest. The file's signed statement goes with
+  a release signed with the next key (a rotation) is. A signed manifest
+  must name the release it is attached to (tag and repository: an old
+  signed manifest under a newer tag is refused), and a release older than
+  the installed firmware is never offered. The image's SHA-256 comes from
+  the signed manifest alone. The file's signed statement goes with
   the upload, so the hub checks it too; a local `ncp_update` upload stays
   possible. A repair issue tells when the hub's updater cannot check
   signatures (the keyless `zrh-safeboot` 0.1.x of hub 0.5.0 and 0.6.0) and

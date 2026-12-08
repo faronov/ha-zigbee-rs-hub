@@ -169,8 +169,10 @@ has, and the integration maps them 1:1 onto HA platforms.
   and the next one, `67bc87d9f9844409` (a rotation). A release is offered
   only when its signature verifies (the summary says *signed, release key
   …*); an unsigned release (hub 0.6.0 and NCP 0.1.8 and earlier), a bad
-  signature or an unknown key is not offered: older releases are installed
-  by hand (the web flasher, or the `ncp_update` action for the radio). The
+  signature, an unknown key or a signed manifest of another release (its
+  tag or repository) is not offered, nor a release older than the
+  installed firmware: older releases are installed by hand (the web
+  flasher, or the `ncp_update` action for the radio). The
   file's signed statement from the release's
   `image-signatures.json` goes with the upload (`release` in
   `firmware/begin`, `ncp/update/begin`), so the hub checks it with the
