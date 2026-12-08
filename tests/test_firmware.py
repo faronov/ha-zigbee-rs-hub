@@ -722,15 +722,16 @@ def publish_signed_hub(
     published_as: str | None = None,
     statement_tag: str | None = None,
     files: dict[str, bytes] | None = None,
+    repository: str = HUB_REPO,
 ) -> str:
     """A signed hub release (manifest signature and the Dongle Max app's statement); its statement.
 
     `published_as`: the GitHub release's tag, when not the manifest's (an old signed manifest
     republished under a newer tag); `statement_tag`: the tag the statement names; `files`: more
-    assets (an `SHA256SUMS` of its own).
+    assets (an `SHA256SUMS` of its own); `repository`: the repository the manifest names.
     """
     tag = f"hub-v{version}"
-    manifest = hub_manifest(version, APP) | {"repository": HUB_REPO}
+    manifest = hub_manifest(version, APP) | {"repository": repository}
     raw = json.dumps(manifest).encode()
     name = f"zrh-donglem-{version}-app.bin"
     text = _statement(HUB_REPO, statement_tag or tag, "sonoff-dongle-max", "app", name, APP)
@@ -815,6 +816,36 @@ async def test_a_signed_manifest_under_another_tag_or_an_older_release_is_not_of
     assert "older than the installed 0.4.3" in st.attributes["release_summary"]
     assert not fake_hub.calls("firmware/begin")
     await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_a_signed_manifest_of_another_repository_is_not_offered(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    github: FakeGithub,
+    release_keys: tuple[Ed25519PrivateKey, Ed25519PrivateKey],
+) -> None:
+    current, _ = release_keys
+    fake_hub.maint.dongle("0.4.1")
+    # Validly signed, its own tag, but another repository's manifest (an NCP's under a hub tag).
+    publish_signed_hub(github, current, repository=NCP_REPO)
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_OFF, "0.4.1")
+    assert f"of '{NCP_REPO}', not hub-v0.4.2 of {HUB_REPO}" in st.attributes["release_summary"]
+    with pytest.raises(HomeAssistantError):
+        await _install(hass, entity_id)
+    assert not fake_hub.calls("firmware/begin")
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+def test_versions_that_do_not_compare_are_not_older() -> None:
+    assert firmware.older("0.4.2", "0.4.3") is True
+    assert firmware.older("0.4.3", "0.4.3") is False
+    # An NCP that reports no version, no installed version: offered (the entity logs why).
+    assert firmware.older("0.1.8", "zigbee-rs NCP") is None
+    assert firmware.older("0.1.8", None) is None
 
 
 async def test_a_statement_of_another_release_is_not_passed_on(

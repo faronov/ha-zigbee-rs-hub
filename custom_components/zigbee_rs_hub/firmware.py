@@ -303,14 +303,36 @@ def statement_fields(text: str) -> dict[str, str]:
     return dict(line.split(" ", 1) for line in lines[1:] if " " in line)
 
 
-def older(offered: str | None, installed: str | None) -> bool:
-    """`offered` is older than `installed` (both versions; unknown or unparsable: not older)."""
+def older(offered: str | None, installed: str | None) -> bool | None:
+    """`offered` is older than `installed`.
+
+    `None`: one is missing or they do not compare (the caller offers the
+    release and logs why it could not tell).
+    """
     if not offered or not installed:
-        return False
+        return None
     try:
         return AwesomeVersion(offered) < AwesomeVersion(installed)
     except AwesomeVersionException:
-        return False
+        return None
+
+
+def no_older(entity: str, rel: Release, offered: str | None, installed: str | None) -> str | None:
+    """Why `rel` is not offered: older than the installed firmware.
+
+    `None`: offered (also when the versions do not compare: logged).
+    """
+    is_older = older(offered, installed)
+    if is_older is None:
+        _LOGGER.debug(
+            "%s: %s (%s) not compared with the installed %r: offered",
+            entity,
+            rel.tag,
+            offered,
+            installed,
+        )
+        return None
+    return f"{rel.tag} is older than the installed {installed}: not offered" if is_older else None
 
 
 def trusted_keys() -> list[bytes]:
@@ -1179,8 +1201,8 @@ class HubFirmwareUpdate(_FirmwareEntity):
             self._note = f"{rel.tag} has no single image for this hub ({family or 'unknown image'})"
             return
         installed = hub_version(self.hub.info.get("name"))
-        if older(rel.version, installed):
-            self._note = f"{rel.tag} is older than the installed {installed}: not offered"
+        if note := no_older(self.hub.url, rel, rel.version, installed):
+            self._note = note
             return
         self._image = board["files"]["app"]
         self._board_id = board.get("id")
@@ -1375,8 +1397,10 @@ class NcpFirmwareUpdate(_FirmwareEntity):
         installed = (
             (version_of(self._fw, pre_release=True) or self._fw) if self._runs_zrhp else None
         )
-        if self._image is not None and older(self._offered, installed):
-            self._note = f"{rel.tag} is older than the installed {installed}: not offered"
+        if self._image is not None and (
+            note := no_older(self.hub.url, rel, self._offered, installed)
+        ):
+            self._note = note
             self._image = None
 
     async def async_install(self, version: str | None, backup: bool, **kwargs: Any) -> None:
