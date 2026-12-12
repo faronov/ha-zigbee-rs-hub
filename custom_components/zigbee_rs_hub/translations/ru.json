@@ -20,7 +20,7 @@
         "description": "Добавить хаб дополнения Home Assistant {addon}?"
       },
       "reauth_confirm": {
-        "title": "Повторная аутентификация",
+        "title": "Авторизация для {name} истекла",
         "description": "Хаб {host} отклонил токен API. Введите текущий токен (консоль хаба: `token`).",
         "data": {
           "token": "Токен API"
@@ -1162,7 +1162,7 @@
         },
         "reconfigure": {
           "name": "Настроить заново",
-          "description": "auto: если изменился IEEE координатора; always — всегда; never — никогда."
+          "description": "auto — если IEEE координатора изменился; always — всегда; never — никогда."
         }
       }
     },
@@ -1388,6 +1388,30 @@
           "name": "Хранить",
           "description": "Сколько секунд хаб хранит код для устройства (по умолчанию 3600)."
         }
+      }
+    }
+  },
+  "selector": {
+    "cluster": {
+      "options": {
+        "on_off": "Вкл/выкл (on_off)",
+        "level_control": "Управление уровнем (level_control)",
+        "color_control": "Управление цветом (color_control)",
+        "scenes": "Сцены (scenes)",
+        "window_covering": "Шторы и жалюзи (window_covering)",
+        "thermostat": "Термостат (thermostat)",
+        "temperature_measurement": "Измерение температуры (temperature_measurement)",
+        "relative_humidity": "Относительная влажность (relative_humidity)",
+        "occupancy_sensing": "Датчик присутствия (occupancy_sensing)",
+        "illuminance_measurement": "Измерение освещённости (illuminance_measurement)",
+        "power_configuration": "Питание (power_configuration)"
+      }
+    },
+    "reconfigure": {
+      "options": {
+        "auto": "Авто: если изменился IEEE координатора",
+        "always": "Всегда",
+        "never": "Никогда"
       }
     }
   }
