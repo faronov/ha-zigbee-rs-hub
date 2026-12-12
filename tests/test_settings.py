@@ -344,6 +344,31 @@ async def test_settings_once_the_ncp_session_is_up(
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 
+async def test_settings_once_the_ncp_features_are_listed(
+    hass: HomeAssistant, fake_hub: NetworkFakeHub, config_entry: MockConfigEntry
+) -> None:
+    """Hub 0.7.0 lists the platform's features before the NCP session is up:
+    the NCP's settings follow once it lists them."""
+    fake_hub.info_platform_only = 3
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    # The MQTT bridge needs no NCP: there at once.
+    assert hub_eid(hass, config_entry, "switch", "mqtt_enabled") is not None
+    assert hub_eid(hass, config_entry, "select", "channel_change") is None
+    await wait_for(
+        hass, lambda: hub_eid(hass, config_entry, "select", "channel_change") is not None, 8
+    )
+    for platform, key in (
+        ("number", "tx_power"),
+        ("select", "ncp_log_level"),
+        ("sensor", "mqtt_status"),
+    ):
+        assert hub_eid(hass, config_entry, platform, key) is not None, key
+    assert config_entry.runtime_data.topology.supported
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
 async def test_hub_without_settings(
     hass: HomeAssistant, fake_hub: NetworkFakeHub, config_entry: MockConfigEntry
 ) -> None:

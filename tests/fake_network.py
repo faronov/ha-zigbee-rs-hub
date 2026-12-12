@@ -11,6 +11,8 @@ from aiohttp import web
 from .fake_hub import LIGHT_DEV, REMOTE_DEV, SENSOR_DEV, FakeHub
 
 MAINTENANCE = ["diagnostics", "topology", "change_channel", "reset", "tx_power", "mqtt"]
+# What hub 0.7.0 lists before the NCP session is first up (no NCP needed).
+PLATFORM_FEATURES = frozenset({"mqtt", "wifi", "logs", "token_rotate", "firmware", "ncp_update"})
 
 # Short addresses of the fake network's devices.
 NWK = {SENSOR_DEV: 0x1202, LIGHT_DEV: 0x7A10, REMOTE_DEV: 0x4242}
@@ -178,6 +180,9 @@ class NetworkFakeHub(FakeHub):
         # hub/info answers without `maintenance` this many times (the NCP
         # session is not up yet).
         self.info_without_maintenance = 0
+        # hub/info lists only the platform's features this many times (hub
+        # 0.7.0 before the NCP session is up).
+        self.info_platform_only = 0
         for dev_id, nwk in NWK.items():
             self.devices[dev_id]["nwk"] = nwk
         self.topology: dict[str, Any] | None = None
@@ -236,6 +241,10 @@ class NetworkFakeHub(FakeHub):
         if kind == "hub/info" and self.info_without_maintenance > 0:
             self.info_without_maintenance -= 1
             await super()._answer(ws, subs, req)
+        elif kind == "hub/info" and self.info_platform_only > 0:
+            self.info_platform_only -= 1
+            platform = [f for f in self.maintenance if f in PLATFORM_FEATURES]
+            await super()._answer(_InfoProxy(ws, {"maintenance": platform}), subs, req)
         elif kind == "hub/info":
             await super()._answer(_InfoProxy(ws, {"maintenance": self.maintenance}), subs, req)
         elif kind == "network/topology" and "topology" in self.maintenance:

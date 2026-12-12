@@ -35,6 +35,16 @@ SETTINGS_TIMEOUT = 30.0
 # hub/info `maintenance` appears once the NCP session is up (API 1.2): how
 # long a hub that has not got there yet is asked again, once a second.
 MAINTENANCE_WAIT = 120
+# Listed in hub/info `maintenance` once the NCP session is up. Hub 0.7.0
+# lists the platform's features (`mqtt`, `wifi`, `firmware`, ...) before
+# that and adds the NCP's when the session comes up.
+NCP_FEATURE = "diagnostics"
+
+
+def ncp_features_listed(info: Any) -> bool:
+    """`hub/info` lists the NCP's maintenance features (its session was up)."""
+    maintenance = info.get("maintenance") if isinstance(info, dict) else None
+    return isinstance(maintenance, list) and NCP_FEATURE in maintenance
 
 
 class HubSettings:
@@ -88,11 +98,12 @@ class HubSettings:
         """Read the settings the hub has; a failure leaves a part out.
 
         A hub whose NCP session is not up yet has no `maintenance` in
-        hub/info: it is asked again until it has, then the settings (and the
-        network map) are read and the entities that need them are added.
+        hub/info (hub 0.7.0: only the platform's features): it is asked
+        again until the NCP's are listed, then the settings (and the network
+        map) are read and the entities that need them are added.
         """
         await self._load(client)
-        if "maintenance" not in self.hub.info and api_has(
+        if not ncp_features_listed(self.hub.info) and api_has(
             self.hub.info.get("api_version"), API_MAINTENANCE
         ):
             self.hub.entry.async_create_background_task(
@@ -108,9 +119,12 @@ class HubSettings:
                 info = await client.request("hub/info")
             except HubError:
                 return
-            if isinstance(info, dict) and isinstance(info.get("maintenance"), list):
+            if not isinstance(info, dict) or not isinstance(info.get("maintenance"), list):
+                continue
+            if info["maintenance"] != self.hub.info.get("maintenance"):
                 self.hub.info["maintenance"] = info["maintenance"]
                 await self._load(client)
+            if ncp_features_listed(info):
                 await self.hub.topology.async_connected(client)
                 await self.hub.net_health.async_connected(client)
                 return
@@ -125,7 +139,7 @@ class HubSettings:
                 _LOGGER.debug("mqtt/config/get failed: %s", err)
         log = None
         # Maintenance requests (API 1.2) once the NCP session is up.
-        if "maintenance" in self.hub.info:
+        if ncp_features_listed(self.hub.info):
             try:
                 log = await client.request("network/ncp_log")
             except HubError as err:

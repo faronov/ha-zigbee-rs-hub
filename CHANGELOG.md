@@ -30,6 +30,17 @@ unsigned release is not offered).
   possible. A repair issue tells when the hub's updater cannot check
   signatures (the keyless `zrh-safeboot` 0.1.x of hub 0.5.0 and 0.6.0) and
   how one USB reflash fixes it.
+- **SONOFF ZBBridge-PR2's radio:** the radio firmware entity takes the H2
+  image of the board the hub names (`ncp/update/status` `release_board`,
+  hub 0.7.0: `sonoff-zbbridge-pr2-h2-ncp`, the PR2's 2 MB H2) and its
+  signed statement. Before, it offered the Thread BR board's H2 image,
+  whose statement a PR2 hub refuses. Hubs that name no board keep the
+  Thread BR board's image.
+- **Hub 0.7.0 lists its maintenance features before the radio is up**
+  (only those that need no radio). The NCP's settings and network
+  entities (channel change, TX power, NCP log level, network map, health)
+  now follow once the hub lists the NCP's features; before, a connection
+  made while the radio was starting left them out until a reload.
 
 ## 0.11.0 (2026-12-05)
 
