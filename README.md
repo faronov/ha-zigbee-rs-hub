@@ -187,8 +187,10 @@ has, and the integration maps them 1:1 onto HA platforms.
 - **Radio firmware** (`update`, on the hub device) on hubs with the NCP
   updater (`ncp_update` in `maintenance`: the SONOFF Dongle Max's MG24
   through its Gecko bootloader, hub firmware 0.4.2 or newer; the Thread BR
-  S3's H2 through its ROM loader, hub 0.5.0: the release's
-  `thread-br-h2-ncp` app image from `boards[]`): the radio's
+  S3's H2 through its ROM loader, hub 0.5.0: the app image in the
+  release's `boards[]` of the board the hub names in `ncp/update/status`
+  `release_board` (hub 0.7.0; e.g. the ZBBridge-PR2's
+  `sonoff-zbbridge-pr2-h2-ncp`), else `thread-br-h2-ncp`): the radio's
   firmware from `network/info` (`EmberZNet 7.4.5.0`, or the zigbee-rs ZRHP
   NCP's version as it reports it, `0.1.4-rc.1` included, so that the final
   `0.1.4` is newer). A newer `ncp-v*` release of
@@ -753,9 +755,7 @@ hassfest and the HACS validation.
 - No network map card: `scan_topology` returns the map as data.
 - Device records carry no logical type: until a network map lists a
   device, mains-powered devices count as routers.
-- Renaming a device in HA does not rename it on the hub at once
-  (`devices/update`); `copy_names_areas` copies the names set in HA to the
-  hub on request.
+- Renaming a device in HA does not rename it on the hub (`devices/update`).
 - User definitions and Green Power bindings are not exposed in HA, nor are
   the catalog settings (`catalog/config`); use the hub's own tools for them.
 - Backups restore the network only: the hub has no export or import of its
