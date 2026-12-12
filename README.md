@@ -3,8 +3,11 @@
 [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=faronov&repository=ha-zigbee-rs-hub&category=integration)
 
 A Home Assistant custom integration (`zigbee_rs_hub`) for
-[zigbee-rs-hub](https://github.com/faronov/zigbee-rs-hub): the ESP32-S3 hub with an ESP32-H2 NCP, the SONOFF
-Dongle Max, or `hubctl serve` on a desktop. It is a thin bridge over the hub's
+[zigbee-rs-hub](https://github.com/faronov/zigbee-rs-hub): the ESP32-S3 Thread
+Border Router hub with an ESP32-H2 NCP, the SONOFF Dongle Max, the lite
+edition (HamGeek HMG-01 Plus) and the hub's other boards, the Linux hub (also
+as the [zigbee-rs hub add-on](https://github.com/faronov/ha-addons)), or
+`hubctl serve` on a desktop. It is a thin bridge over the hub's
 WebSocket JSON API ([`docs/device-support.md`](https://github.com/faronov/zigbee-rs-hub/blob/main/docs/device-support.md),
 sections 4 and 14–15): no Zigbee logic and
 no per-device code in Home Assistant; the hub decides which entities a device
@@ -482,11 +485,18 @@ has, and the integration maps them 1:1 onto HA platforms.
 
 - Home Assistant 2025.1 or newer (tested with 2026.10); the integration's
   icon and logo show from 2026.3.
-- Hub firmware with the WebSocket API in hub mode (`tbr-hub`, `zrh-donglem`),
-  Wi-Fi configured (console `wifi set <ssid> <password>`). The API token is
-  shown by the hub console command `token` (CDC 1).
-- The hub does not advertise itself over mDNS yet, so the hub is added
-  manually (no zeroconf discovery).
+- A zigbee-rs-hub firmware in hub mode with the WebSocket API (`tbr-hub` on
+  the Thread BR S3, `zrh-donglem`, the lite edition's `zrh-lite` images, …),
+  the Linux hub or `hubctl serve`, reachable from Home Assistant over the
+  network (Wi-Fi or Ethernet; console `wifi set <ssid> <password>`; see the
+  hub's README for setting up its network).
+- The hub's API token: the hub console command `token` (the USB console). The
+  config flow asks for the token; it does not use the hub's link button
+  (`hub/link/start`, the hub's API 1.12).
+- The hub is added by address (no zeroconf discovery: the hub announces no
+  service of its own for Home Assistant to find). The hub of the zigbee-rs
+  hub add-on is discovered through the Supervisor instead (see
+  [Installation](#installation)).
 
 ### Compatibility
 
@@ -706,7 +716,7 @@ python3.14 -m venv .venv            # or: uv venv --python 3.14 .venv
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 .venv/bin/python -m pytest
 # end to end against the simulated hub (zigbee-rs-hub/ is git-ignored):
-git clone --branch hub-v0.4.2 https://github.com/faronov/zigbee-rs-hub.git
+git clone --branch hub-v0.6.0 https://github.com/faronov/zigbee-rs-hub.git
 (cd zigbee-rs-hub && cargo build -p hubctl -p zdefc)
 HUBCTL=$PWD/zigbee-rs-hub/target/debug/hubctl .venv/bin/python -m pytest
 # the same on the EZSP backend's simulated NCP:
@@ -718,7 +728,10 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs ruff and
 pytest, the end-to-end tests on both backends against each hub release of
 the `e2e` job's matrix (`hub-v0.4.1`, `hub-v0.4.2`, `hub-v0.4.4`,
 `hub-v0.5.0` and `hub-v0.6.0`; the workflow input
-`hub_ref` or the repository variable `HUB_REF` runs one ref instead),
+`hub_ref` or the repository variable `HUB_REF` runs one ref instead), the
+end-to-end tests on the ZNP backend against the hub's current candidate
+(`e2e-candidate`: zigbee-rs-hub `main`, or the workflow input
+`candidate_ref` or the repository variable `HUB_CANDIDATE_REF`),
 hassfest and the HACS validation.
 
 ### Releasing
@@ -735,12 +748,14 @@ hassfest and the HACS validation.
 
 ## Limitations
 
-- No zeroconf discovery until the hub advertises `_zigbee-rs-hub._tcp`.
-- No device triggers yet; remotes and GP switches are `event` entities.
+- No zeroconf discovery until the hub advertises `_zigbee-rs-hub._tcp`
+  (the add-on's hub is discovered through the Supervisor).
 - No network map card: `scan_topology` returns the map as data.
 - Device records carry no logical type: until a network map lists a
   device, mains-powered devices count as routers.
-- Renaming a device in HA does not rename it on the hub (`devices/update`).
+- Renaming a device in HA does not rename it on the hub at once
+  (`devices/update`); `copy_names_areas` copies the names set in HA to the
+  hub on request.
 - User definitions and Green Power bindings are not exposed in HA, nor are
   the catalog settings (`catalog/config`); use the hub's own tools for them.
 - Backups restore the network only: the hub has no export or import of its
@@ -748,6 +763,24 @@ hassfest and the HACS validation.
   snapshot is for reference.
 - No firmware update from HA for the ESP32-S3 hub with the tables of
   0.4.x (no updater: install 0.5.0 with the web flasher once).
+- Not in the integration yet; use the hub's web UI or API for them (hub
+  0.7.0, in preparation; the integration has not been released against it
+  and CI runs the hub's main branch on the ZNP backend only):
+  - a network the hub holds down on an EZSP stick because its records do not
+    own it (a stick moved from another coordinator: `network/info` `held`,
+    `network/adopt`, `network/reset`). Home Assistant shows such a hub as
+    **Network state** *No network* and has no action to adopt or reset it
+    (the hub's `network/restore`, so `restore_backup`, replaces it with a
+    backup's network; not tested from Home Assistant yet);
+  - the online install of the EmberZNet firmware the hub pins for an EZSP
+    radio (the web UI's *Zigbee radio firmware*): the **Radio firmware**
+    entity offers zigbee-rs NCP releases only, and `ncp_update` flashes a
+    file you name;
+  - the link button (`hub/link/start`): the token is entered by hand.
+- Radios the hub runs (EmberZNet over EZSP, Z-Stack, the zigbee-rs ZRHP
+  NCP) appear the same way in Home Assistant, whatever their EZSP version
+  (hub 0.7.0 adds EZSP 8–12): which radios and versions work is the hub's
+  matter ([its EZSP backend](https://github.com/faronov/zigbee-rs-hub/blob/main/docs/ezsp-backend.md)).
 
 ## License
 
