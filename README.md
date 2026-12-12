@@ -1,3 +1,5 @@
+**English** | [Русский](README.ru.md)
+
 # zigbee-rs hub for Home Assistant
 
 [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=faronov&repository=ha-zigbee-rs-hub&category=integration)
@@ -734,7 +736,15 @@ the `e2e` job's matrix (`hub-v0.4.1`, `hub-v0.4.2`, `hub-v0.4.4`,
 end-to-end tests on the ZNP backend against the hub's current candidate
 (`e2e-candidate`: zigbee-rs-hub `main`, or the workflow input
 `candidate_ref` or the repository variable `HUB_CANDIDATE_REF`),
-hassfest and the HACS validation.
+hassfest and the HACS validation, and the documentation check
+(`tools/docs_i18n_check.py`).
+
+### Translations
+
+The documentation is in English (`X.md`) and Russian (`X.ru.md`), the
+integration's UI texts in `strings.json`, `translations/en.json` and
+`translations/ru.json`; [docs/TRANSLATING.md](docs/TRANSLATING.md) has the
+rules and the checks.
 
 ### Releasing
 
