@@ -45,8 +45,9 @@ through its ROM loader) gets an `update` entity for the radio's firmware
 (`network/info` `ncp.fw`: SONOFF's EmberZNet or the zigbee-rs ZRHP NCP). A
 newer zigbee-rs NCP (`ncp-v*` releases of faronov/zigbee-rs) is offered only
 while the radio runs the zigbee-rs NCP, with the release's Dongle-M
-application GBL (`gecko_images`; never its NV clear) or the Thread BR H2's
-app image (`boards[]` `thread-br-h2-ncp`); any image can be installed with
+application GBL (`gecko_images`; never its NV clear) or an S3 hub's H2 app
+image (`boards[]`: the board `ncp/update/status` `release_board` names, e.g.
+`sonoff-zbbridge-pr2-h2-ncp`, else `thread-br-h2-ncp`); any image can be installed with
 the service
 `zigbee_rs_hub.ncp_update`. Both take a fresh
 backup first (backup.py), and the hub keeps its own copy of the network
@@ -229,20 +230,29 @@ def pick_hub_board(
 # The Dongle-M's MG24 in a zigbee-rs NCP release (`gecko_images[].id`).
 NCP_BOARD_IDS = frozenset({"sonoff-dongle-m-mg24-ncp"})
 NCP_CHIP_FAMILY = "EFR32MG24"
-# The Thread BR board's H2 (`ncp/update/status` `chip`) in a release's `boards[]`.
+# An S3 hub's H2 (`ncp/update/status` `chip`) in a release's `boards[]`: the
+# board the hub names (`ncp/update/status` `release_board`, hub 0.7.0: the
+# ZBBridge-PR2's 2 MB H2 is `sonoff-zbbridge-pr2-h2-ncp`), else the Thread BR
+# board's (hubs before 0.7.0 name none).
 H2_CHIP = "ESP32-H2"
 H2_BOARD_ID = "thread-br-h2-ncp"
 
 
-def pick_h2_image(manifest: dict[str, Any]) -> dict[str, Any] | None:
-    """The Thread BR board's H2 app image in a zigbee-rs NCP release manifest.
+def h2_release_board(status: Any) -> str:
+    """The release board of the hub's H2 from `ncp/update/status`."""
+    board = status.get("release_board") if isinstance(status, dict) else None
+    return board if isinstance(board, str) and board else H2_BOARD_ID
 
-    From `boards[]`: `thread-br-h2-ncp`, its `files.app` (the hub writes the
-    app slot through the H2's ROM loader); `None` unless exactly one.
+
+def pick_h2_image(manifest: dict[str, Any], board_id: str = H2_BOARD_ID) -> dict[str, Any] | None:
+    """The H2 app image of `board_id` in a zigbee-rs NCP release manifest.
+
+    From `boards[]`: the board's `files.app` (the hub writes the app slot
+    through the H2's ROM loader); `None` unless exactly one.
     """
     found = []
     for b in manifest.get("boards") or []:
-        if not isinstance(b, dict) or b.get("id") != H2_BOARD_ID:
+        if not isinstance(b, dict) or b.get("id") != board_id:
             continue
         f = (b.get("files") or {}).get("app") if isinstance(b.get("files"), dict) else None
         if not isinstance(f, dict) or not isinstance(f.get("name"), str):
@@ -253,7 +263,8 @@ def pick_h2_image(manifest: dict[str, Any]) -> dict[str, Any] | None:
                 "name": f["name"],
                 "size": f.get("size"),
                 "sha256": f.get("sha256"),
-                "board": H2_BOARD_ID,
+                "board": board_id,
+                "role": "app",
                 "version": version if isinstance(version, str) and version else None,
             }
         )
@@ -289,6 +300,7 @@ def pick_ncp_image(manifest: dict[str, Any]) -> dict[str, Any] | None:
                 "size": f.get("size"),
                 "sha256": f.get("sha256"),
                 "board": g["id"],
+                "role": "file",
                 "version": version if isinstance(version, str) and version else None,
             }
         )
@@ -1393,7 +1405,11 @@ class NcpFirmwareUpdate(_FirmwareEntity):
         if not await self._check_signature(rel):
             return
         manifest = await self.releases.manifest(rel)
-        self._image = pick_h2_image(manifest) if chip == H2_CHIP else pick_ncp_image(manifest)
+        self._image = (
+            pick_h2_image(manifest, h2_release_board(status))
+            if chip == H2_CHIP
+            else pick_ncp_image(manifest)
+        )
         installed = (
             (version_of(self._fw, pre_release=True) or self._fw) if self._runs_zrhp else None
         )
@@ -1419,9 +1435,8 @@ class NcpFirmwareUpdate(_FirmwareEntity):
             raise HomeAssistantError(
                 f"{image['name']}: {len(data)} B, the manifest says {image['size']}"
             )
-        role = "app" if image["board"] == H2_BOARD_ID else "file"
         statement = await self.releases.statement(
-            rel, image["board"], role, image["name"], image.get("sha256")
+            rel, image["board"], image["role"], image["name"], image.get("sha256")
         )
         self._begin_install()
         try:

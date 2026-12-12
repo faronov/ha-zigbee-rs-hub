@@ -138,6 +138,8 @@ class FakeMaintenance:
         self.ncp_restore = "done"
         # `ncp/update/status` `chip` (None: not reported).
         self.ncp_chip: str | None = None
+        # `ncp/update/status` `release_board` (hub 0.7.0; None: not reported).
+        self.ncp_release_board: str | None = None
         # The safeboot layout's updater (`firmware/safeboot`): its `GET
         # /status` while the hub is away (None: the hub runs), the image it
         # took and how it answers an upload.
@@ -255,7 +257,10 @@ class FakeMaintenance:
 
     def ncp_status(self) -> dict[str, Any]:
         """`ncp/update/status`."""
-        return ({"chip": self.ncp_chip} if self.ncp_chip else {}) | {
+        return (
+            ({"chip": self.ncp_chip} if self.ncp_chip else {})
+            | ({"release_board": self.ncp_release_board} if self.ncp_release_board else {})
+        ) | {
             "backend": {"running": self.ncp_backend, "setting": "auto"},
             "image": self.ncp_image,
             "store": {"size": 655360, "available": True},

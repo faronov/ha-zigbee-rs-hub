@@ -184,9 +184,18 @@ def test_pick_h2_image() -> None:
         "size": 761200,
         "sha256": "4f" * 32,
         "board": "thread-br-h2-ncp",
+        "role": "app",
         "version": "0.1.6",
     }
     assert firmware.pick_h2_image({"boards": manifest["boards"][:1]}) is None
+    # The ZBBridge-PR2's 2 MB H2: its own board, never the Thread BR board's image.
+    pr2 = "sonoff-zbbridge-pr2-h2-ncp"
+    assert firmware.pick_h2_image(manifest, pr2) is None
+    manifest["boards"].append(board(pr2, "zrhp-ncp-h2-pr2-0.1.6-app.bin"))
+    assert firmware.pick_h2_image(manifest, pr2)["name"] == "zrhp-ncp-h2-pr2-0.1.6-app.bin"
+    assert firmware.h2_release_board({"release_board": pr2}) == pr2
+    assert firmware.h2_release_board({}) == "thread-br-h2-ncp"
+    assert firmware.h2_release_board(None) == "thread-br-h2-ncp"
 
 
 def test_pick_ncp_image_from_the_real_manifest() -> None:
@@ -196,6 +205,7 @@ def test_pick_ncp_image_from_the_real_manifest() -> None:
         "size": 462224,
         "sha256": "3639d8ea73e2e450fc0e441a1d1623ee2fe057f441931e856f93ae00498aa5cb",
         "board": "sonoff-dongle-m-mg24-ncp",
+        "role": "file",
         "version": "0.1.3",
     }
     # The NV clear (it erases the network) is never picked.
@@ -1023,6 +1033,74 @@ async def test_a_signed_h2_release_sends_its_statement_with_the_upload(
     await _install(hass, entity_id)
     assert fake_hub.maint.ncp_flashed == h2_app
     assert fake_hub.calls("ncp/update/begin")[0]["release"]["statement"] == text
+    await wait_for(hass, lambda: hass.states.get(entity_id).state == STATE_OFF)
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_a_pr2_hub_takes_its_own_h2_image_and_statement(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    github: FakeGithub,
+    release_keys: tuple[Ed25519PrivateKey, Ed25519PrivateKey],
+) -> None:
+    # Hub 0.7.0 on a ZBBridge-PR2 names its H2's release board; the Thread BR
+    # board's image in the same release is not this radio's.
+    current, _ = release_keys
+    fake_hub.maint.s3_safeboot("0.7.0", board="sonoff-zbbridge-pr2")
+    fake_hub.maint.ncp_release_board = "sonoff-zbbridge-pr2-h2-ncp"
+    fake_hub.maint.ncp_fw = "0.1.9"
+    fake_hub.network["ncp"]["fw"] = "0.1.8"
+    br_app = b"\xe9" + bytes(range(100)) * 40
+    pr2_app = b"\xe9" + bytes(range(99, -1, -1)) * 40
+    files = {}
+    boards = []
+    images = []
+    for board_id, name, data in (
+        ("thread-br-h2-ncp", "zrhp-ncp-h2-br-0.1.9-app.bin", br_app),
+        ("sonoff-zbbridge-pr2-h2-ncp", "zrhp-ncp-h2-pr2-0.1.9-app.bin", pr2_app),
+    ):
+        app = {"name": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        boards.append({"id": board_id, "app_version": "0.1.9", "files": {"app": app}})
+        text = _statement(NCP_REPO, "ncp-v0.1.9", board_id, "app", name, data)
+        images.append(
+            {
+                "board": board_id,
+                "role": "app",
+                "name": name,
+                "statement": text,
+                "signature": _sign(current, text.encode()),
+            }
+        )
+        files[name] = data
+    manifest = {
+        "schema": 1,
+        "repository": NCP_REPO,
+        "tag": "ncp-v0.1.9",
+        "version": "0.1.9",
+        "boards": boards,
+        "gecko_images": [],
+    }
+    raw = json.dumps(manifest).encode()
+    github.add(
+        NCP_REPO,
+        "ncp-v0.1.9",
+        {
+            "release-manifest.json": raw,
+            "release-manifest.json.sig": json.dumps(_sign(current, raw)).encode(),
+            "image-signatures.json": json.dumps({"format": 1, "images": images}).encode(),
+            **files,
+        },
+    )
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "ncp_firmware")
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_ON, "0.1.9")
+    assert "zrhp-ncp-h2-pr2-0.1.9-app.bin" in st.attributes["release_summary"]
+    await _install(hass, entity_id)
+    assert fake_hub.maint.ncp_flashed == pr2_app
+    statement = fake_hub.calls("ncp/update/begin")[0]["release"]["statement"]
+    assert "board sonoff-zbbridge-pr2-h2-ncp\n" in statement
     await wait_for(hass, lambda: hass.states.get(entity_id).state == STATE_OFF)
     await hass.config_entries.async_unload(config_entry.entry_id)
 
