@@ -1390,5 +1390,29 @@
         }
       }
     }
+  },
+  "selector": {
+    "cluster": {
+      "options": {
+        "on_off": "On/Off (on_off)",
+        "level_control": "Level control (level_control)",
+        "color_control": "Color control (color_control)",
+        "scenes": "Scenes (scenes)",
+        "window_covering": "Window covering (window_covering)",
+        "thermostat": "Thermostat (thermostat)",
+        "temperature_measurement": "Temperature measurement (temperature_measurement)",
+        "relative_humidity": "Relative humidity (relative_humidity)",
+        "occupancy_sensing": "Occupancy sensing (occupancy_sensing)",
+        "illuminance_measurement": "Illuminance measurement (illuminance_measurement)",
+        "power_configuration": "Power configuration (power_configuration)"
+      }
+    },
+    "reconfigure": {
+      "options": {
+        "auto": "Auto: when the coordinator IEEE changed",
+        "always": "Always",
+        "never": "Never"
+      }
+    }
   }
 }

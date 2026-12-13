@@ -20,7 +20,7 @@
         "description": "Add the hub of the Home Assistant add-on {addon}?"
       },
       "reauth_confirm": {
-        "title": "Authenticate again",
+        "title": "Authentication expired for {name}",
         "description": "The hub at {host} refused the API token. Enter the current token (hub console: `token`).",
         "data": {
           "token": "API token"
@@ -45,7 +45,7 @@
     "abort": {
       "already_configured": "Device is already configured",
       "reauth_successful": "Re-authentication was successful",
-      "reconfigure_successful": "Re-configuration was successful",
+      "reconfigure_successful": "Reconfiguration was successful",
       "wrong_hub": "This address belongs to a different hub (another coordinator IEEE).",
       "cannot_connect": "Failed to connect",
       "invalid_auth": "Invalid authentication",
@@ -1388,6 +1388,30 @@
           "name": "Keep for",
           "description": "Seconds the hub keeps the code for its device (default 3600)."
         }
+      }
+    }
+  },
+  "selector": {
+    "cluster": {
+      "options": {
+        "on_off": "On/Off (on_off)",
+        "level_control": "Level control (level_control)",
+        "color_control": "Color control (color_control)",
+        "scenes": "Scenes (scenes)",
+        "window_covering": "Window covering (window_covering)",
+        "thermostat": "Thermostat (thermostat)",
+        "temperature_measurement": "Temperature measurement (temperature_measurement)",
+        "relative_humidity": "Relative humidity (relative_humidity)",
+        "occupancy_sensing": "Occupancy sensing (occupancy_sensing)",
+        "illuminance_measurement": "Illuminance measurement (illuminance_measurement)",
+        "power_configuration": "Power configuration (power_configuration)"
+      }
+    },
+    "reconfigure": {
+      "options": {
+        "auto": "Auto: when the coordinator IEEE changed",
+        "always": "Always",
+        "never": "Never"
       }
     }
   }

@@ -98,6 +98,7 @@ bind:
         select:
           multiple: true
           custom_value: true
+          translation_key: cluster
           options:
             - on_off
             - level_control
@@ -294,6 +295,7 @@ import_from_z2m:
       default: auto
       selector:
         select:
+          translation_key: reconfigure
           options:
             - auto
             - always
@@ -359,6 +361,7 @@ import_from_zha:
       default: auto
       selector:
         select:
+          translation_key: reconfigure
           options:
             - auto
             - always
