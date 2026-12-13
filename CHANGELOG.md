@@ -8,17 +8,18 @@ with the hub firmware, from `integrations/home-assistant` of
 history is kept in this repository). The README's compatibility table lists
 the hub firmware each version needs.
 
-## Unreleased
+## 0.12.0 (2026-12-13)
 
-For hub 0.7.0 and NCP releases signed with the release key; release it
-only after signed `hub-v…` and `ncp-v…` releases exist (with keys, an
-unsigned release is not offered).
+For hub 0.7.0 (API 1.12) and zigbee-rs NCP 0.1.9, the first releases
+signed with the release key; older hubs keep working without what they
+lack. With the keys, releases up to hub 0.6.0 and NCP 0.1.8 (unsigned)
+are no longer offered as updates.
 
 - **Signed releases** (zigbee-rs-hub docs/release-signing.md): the hub
   and radio firmware entities check the release's
   `release-manifest.json.sig` with the Ed25519 keys shipped in the
-  integration (`release_keys.py`: the current key `9f5af66f6b888699` and
-  the next one, `67bc87d9f9844409`, kept offline for a rotation). An
+  integration (`release_keys.py`: the current key and the next one, kept
+  offline for a rotation). An
   unsigned release (hub 0.6.0 and earlier, NCP 0.1.8 and earlier), a
   signature that does not verify or one by an unknown key is not offered;
   a release signed with the next key (a rotation) is. A signed manifest
