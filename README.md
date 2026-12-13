@@ -520,7 +520,7 @@ the hub firmware ([zigbee-rs-hub releases](https://github.com/faronov/zigbee-rs-
 
 | Integration | Released with hub firmware | Hub firmware for all its features |
 |---|---|---|
-| next (signed releases) | — (this repository) | 0.7.0, the first signed hub release (and a signed NCP release for the radio entity): releases up to hub 0.6.0 and NCP 0.1.8 are unsigned and not offered |
+| 0.12.0 | — (this repository) | 0.7.0 (API 1.12), the first signed hub release, and NCP 0.1.9 for the radio entity: releases up to hub 0.6.0 and NCP 0.1.8 are unsigned and not offered |
 | 0.11.0 | — (this repository) | 0.6.0 (API 1.11: network health, catalog modes and the hub's own catalog download, the store's `error` state); CI runs against `hub-v0.6.0` too |
 | 0.10.0 | — (this repository) | 0.5.0 (API 1.10: crash reports, install codes, storage repairs, the Thread BR S3's updates through its updater); CI runs against `hub-v0.4.4` and `hub-v0.5.0` too |
 | 0.9.0 | — (this repository) | 0.4.4 (device removal waits for the device, API 1.6; older hubs remove at once) |
