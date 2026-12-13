@@ -130,6 +130,17 @@ jobs:
       - name: End to end on the ZNP backend (hubctl --backend znp --sim serve)
         run: python -m pytest -v tests/test_e2e_hubctl.py tests/test_e2e_network.py tests/test_e2e_ota.py tests/test_e2e_backup.py
 
+  docs:
+    name: Documentation (EN/RU pairs, links)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      # Stale translations are warnings; missing pairs, headers and broken links fail.
+      - run: python tools/docs_i18n_check.py
+
   hassfest:
     name: hassfest
     runs-on: ubuntu-latest

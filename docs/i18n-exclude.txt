@@ -1,0 +1,5 @@
+# Markdown files that need no Russian translation (tools/docs_i18n_check.py).
+# One path or glob per line, relative to the repository root.
+
+# Release notes: the release workflow publishes its sections as they are.
+CHANGELOG.md
