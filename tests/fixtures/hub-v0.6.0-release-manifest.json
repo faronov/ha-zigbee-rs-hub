@@ -1,0 +1,1120 @@
+{
+  "schema": 1,
+  "product": "zigbee-rs-hub",
+  "name": "zigbee-rs hub",
+  "repository": "faronov/zigbee-rs-hub",
+  "tag": "hub-v0.6.0",
+  "version": "0.6.0",
+  "prerelease": false,
+  "commit": "8dde4408aebc8d7bf6d86d8ae01293a2ed0eacc0",
+  "build_id": "8dde4408aebc8d7b",
+  "date": "2026-12-05T14:01:59Z",
+  "zrhp": {
+    "protocol": "1.0"
+  },
+  "components": {
+    "tbr-bridge (bridge mode)": "0.2.7",
+    "zrh-safeboot (updater)": "0.1.1",
+    "zigbee-rs": "25de86d34ec3",
+    "ESP-IDF": "v5.5.1"
+  },
+  "toolchain": {
+    "xtensa-rust": "esp 1.90.0.0",
+    "esptool": "5.1.0",
+    "esp-idf": "v5.5.1"
+  },
+  "extra_files": [
+    {
+      "role": "tbr-bridge app (stock Espressif layout, ota_0 at 0x20000)",
+      "name": "tbr-bridge-0.2.7-app.bin",
+      "size": 455904,
+      "sha256": "1f4d198e403fc6dd9a914189b4ae3eeca0acce2b0d17db1bd1a71de50ad963ff"
+    },
+    {
+      "role": "the ELFs of the hub images with ELF-SHA256SUMS, to decode crash reports (backtraces, core dumps): match the report's ELF SHA-256",
+      "name": "zigbee-rs-hub-0.6.0-elf.tar.zst",
+      "size": 126773043,
+      "sha256": "7794809739185b7df4d35b02530cd4119a4ca460be8bcd8cffde613fcc300c8a",
+      "elf_sha256": {
+        "tbr-hub-0.6.0-4mb-opi.elf": "561f90ef0df784c0193d2d1c74aaf36d8bf4c5a1154d06479bcb5bbdcf748190",
+        "tbr-hub-0.6.0-4mb.elf": "065ae992ec8a253b849bdade69b69055e70c5b12dcb8d3533e99ae0aebd2df1b",
+        "tbr-hub-0.6.0-8mb-devtools-opi.elf": "14d3842c3b3f1c3e5a9491398e88b831693f0a3e725f0f52b221e9eb4694c8c8",
+        "tbr-hub-0.6.0-8mb-devtools.elf": "3f4802a3d4edc6b1d685d5149a5e904d363420ed4e6eb5d01698ce7c7893cd6f",
+        "tbr-hub-0.6.0-8mb-opi.elf": "e6860924115b7fe143a945cbc7babcdb738c5a2dda0d311872416e72faf2b754",
+        "tbr-hub-0.6.0-8mb.elf": "994c460e799ff23fc5e8989432391a2be192686f08ee54a1b4e389b44cb0e7a7",
+        "zrh-donglem-0.6.0-devtools.elf": "6525a8d7a7f5a7a7b9d85842629ccc85564fe7df1b045411ca0c07ce6568baeb",
+        "zrh-donglem-0.6.0.elf": "84e674fb404041ba38250be5b71519008431ad38b9b605f618acc0ee9ab63816",
+        "zrh-lite-0.6.0.elf": "4d811b81ebd7d0675ecda1500b461a0872cd709e4272c253af937a0c4d9f5e08",
+        "zrh-lite-znp-0.6.0.elf": "a48e8085cc1dc74d424df1f5bff28173cadfc94be93e1015327686e45d3fb070",
+        "zrh-safeboot-0.1.1-lite.elf": "b319ce8212de23174c4e3f56b0c0eb9628f4ef8a09ff9c121bae957136b4e166",
+        "zrh-safeboot-0.1.1-zbbp.elf": "e0f229d7e4d713bad003193b96054dc9abe6e3f40395743966e98dda6f4f445b",
+        "zrh-safeboot-0.1.1.elf": "e0ed60b0271f890a1a34f3c5c6659bddf00b16846cc7f065a0e0a7de39c629c3",
+        "zrh-zbbp-0.6.0.elf": "314df9e4b6f44f61dfddcb12e8e6fc8d0180b6df865875e2a1e6b6105b986f58"
+      }
+    }
+  ],
+  "boards": [
+    {
+      "id": "thread-br-s3-hub-8mb",
+      "elf_sha256": "994c460e799ff23fc5e8989432391a2be192686f08ee54a1b4e389b44cb0e7a7",
+      "title": "Espressif Thread Border Router board, S3 (8 MB): zigbee-rs hub",
+      "product": "zigbee-rs-hub",
+      "firmware": "tbr-hub",
+      "chip": "esp32s3",
+      "chip_family": "ESP32-S3",
+      "flash_size": "8MB",
+      "layout": "safeboot-8mb",
+      "psram": "quad",
+      "features": [
+        "mqtt",
+        "advanced",
+        "catalog-fetch",
+        "json-migration",
+        "ota",
+        "ota-store"
+      ],
+      "match": {
+        "embedded_psram_mb": [
+          0,
+          2,
+          4
+        ]
+      },
+      "note": "Safeboot layout: the updater (1 MiB), one 4 MiB app slot, 2 944 KiB hubdata; with the Zigbee2MQTT-compatible MQTT bridge, the advanced ZCL/Tuya console, the Zigbee device OTA server with its 1 MiB image store, and the full device catalog, which the hub downloads and updates itself. Not yet run on an 8 MB board. Quad PSRAM (WROOM-1 N4R2/N8R2, S3FH4R2) or none.",
+      "connect": "Connect the S3's USB port: USB2 on the board (USB1 is the H2's). A board running Espressif's firmware shows the S3's USB-Serial-JTAG port directly.",
+      "connect_steps": [
+        "After the install the S3 boots tbr-hub in bridge mode (the default without a stored mode); the console commands mode hub and wifi set <ssid> <password> (second serial port) make it a hub."
+      ],
+      "app_version": "tbr-hub-0.6.0",
+      "safeboot_version": "zrh-safeboot-0.1.1",
+      "safeboot_elf_sha256": "e0ed60b0271f890a1a34f3c5c6659bddf00b16846cc7f065a0e0a7de39c629c3",
+      "files": {
+        "merged": {
+          "name": "tbr-hub-0.6.0-8mb-merged.bin",
+          "size": 8388608,
+          "sha256": "d0d69573bf39e993ea8504cd6300dbec9243f3a83dd15e0447b174c47e91fd58",
+          "offset": 0
+        },
+        "bootloader": {
+          "name": "tbr-hub-0.6.0-8mb-bootloader.bin",
+          "size": 20032,
+          "sha256": "e86c35d9303144a2725e2c95450c9b853c68683abe626664fefea55e6e034a2e",
+          "offset": 0
+        },
+        "partition_table": {
+          "name": "tbr-hub-0.6.0-8mb-partition-table.bin",
+          "size": 3072,
+          "sha256": "dc2081d888d65f7d7568fc81d354ccbc23d0aaa73624ed7ccf7ae7f9ca275a1a",
+          "offset": 32768
+        },
+        "otadata": {
+          "name": "tbr-hub-0.6.0-8mb-otadata.bin",
+          "size": 8192,
+          "sha256": "8ba3b110139f45443d4f268d1a3373ef99a1718b71d51664531b83ee2d4b91a3",
+          "offset": 61440
+        },
+        "safeboot": {
+          "name": "zrh-safeboot-0.1.1-8mb.bin",
+          "size": 811632,
+          "sha256": "833ab6da56ddfd8e282d2d1749fc20f62c45fd518839c325d444a742a3ada041",
+          "offset": 131072
+        },
+        "app": {
+          "name": "tbr-hub-0.6.0-8mb-app.bin",
+          "size": 3304144,
+          "sha256": "70856db420cc007cc5a3ff0367cc87f8eb98c0cbd1e65cee8c16900a576adf5e",
+          "offset": 1179648
+        }
+      },
+      "flash": [
+        "bootloader",
+        "partition_table",
+        "otadata",
+        "safeboot",
+        "app"
+      ],
+      "preserved": [
+        {
+          "name": "nvs",
+          "offset": 36864,
+          "size": 24576,
+          "what": "Wi-Fi credentials, boot mode, API token"
+        },
+        {
+          "name": "hubdata",
+          "offset": 5373952,
+          "size": 3014656,
+          "what": "device registry, settings, ZRHP host store (network backup)"
+        }
+      ],
+      "fw_update": null
+    },
+    {
+      "id": "thread-br-s3-hub-8mb-opi",
+      "elf_sha256": "e6860924115b7fe143a945cbc7babcdb738c5a2dda0d311872416e72faf2b754",
+      "title": "Espressif Thread Border Router board, S3 (8 MB): zigbee-rs hub, octal PSRAM",
+      "product": "zigbee-rs-hub",
+      "firmware": "tbr-hub",
+      "chip": "esp32s3",
+      "chip_family": "ESP32-S3",
+      "flash_size": "8MB",
+      "layout": "safeboot-8mb",
+      "psram": "octal",
+      "features": [
+        "mqtt",
+        "advanced",
+        "catalog-fetch",
+        "json-migration",
+        "ota",
+        "ota-store"
+      ],
+      "match": {
+        "embedded_psram_mb": [
+          8,
+          16
+        ]
+      },
+      "note": "Safeboot layout: the updater (1 MiB), one 4 MiB app slot, 2 944 KiB hubdata; with the Zigbee2MQTT-compatible MQTT bridge, the advanced ZCL/Tuya console, the Zigbee device OTA server with its 1 MiB image store, and the full device catalog, which the hub downloads and updates itself. Not yet run on an 8 MB board. Octal PSRAM (WROOM-1 N4R8/N8R8/N16R8, ESP32-S3R8/R16V die).",
+      "connect": "Connect the S3's USB port: USB2 on the board (USB1 is the H2's). A board running Espressif's firmware shows the S3's USB-Serial-JTAG port directly.",
+      "connect_steps": [
+        "After the install the S3 boots tbr-hub in bridge mode (the default without a stored mode); the console commands mode hub and wifi set <ssid> <password> (second serial port) make it a hub."
+      ],
+      "app_version": "tbr-hub-0.6.0",
+      "safeboot_version": "zrh-safeboot-0.1.1",
+      "safeboot_elf_sha256": "e0ed60b0271f890a1a34f3c5c6659bddf00b16846cc7f065a0e0a7de39c629c3",
+      "files": {
+        "merged": {
+          "name": "tbr-hub-0.6.0-8mb-opi-merged.bin",
+          "size": 8388608,
+          "sha256": "367b2241c531795f7314b214132110f9ab11a4be34f729e052dc21b60049c482",
+          "offset": 0
+        },
+        "bootloader": {
+          "name": "tbr-hub-0.6.0-8mb-opi-bootloader.bin",
+          "size": 20032,
+          "sha256": "e86c35d9303144a2725e2c95450c9b853c68683abe626664fefea55e6e034a2e",
+          "offset": 0
+        },
+        "partition_table": {
+          "name": "tbr-hub-0.6.0-8mb-opi-partition-table.bin",
+          "size": 3072,
+          "sha256": "dc2081d888d65f7d7568fc81d354ccbc23d0aaa73624ed7ccf7ae7f9ca275a1a",
+          "offset": 32768
+        },
+        "otadata": {
+          "name": "tbr-hub-0.6.0-8mb-opi-otadata.bin",
+          "size": 8192,
+          "sha256": "8ba3b110139f45443d4f268d1a3373ef99a1718b71d51664531b83ee2d4b91a3",
+          "offset": 61440
+        },
+        "safeboot": {
+          "name": "zrh-safeboot-0.1.1-8mb.bin",
+          "size": 811632,
+          "sha256": "833ab6da56ddfd8e282d2d1749fc20f62c45fd518839c325d444a742a3ada041",
+          "offset": 131072
+        },
+        "app": {
+          "name": "tbr-hub-0.6.0-8mb-opi-app.bin",
+          "size": 3305216,
+          "sha256": "a38bd6196be7f92af732808a7361d164e91b6f42c735952c5ba7166e4e0429a5",
+          "offset": 1179648
+        }
+      },
+      "flash": [
+        "bootloader",
+        "partition_table",
+        "otadata",
+        "safeboot",
+        "app"
+      ],
+      "preserved": [
+        {
+          "name": "nvs",
+          "offset": 36864,
+          "size": 24576,
+          "what": "Wi-Fi credentials, boot mode, API token"
+        },
+        {
+          "name": "hubdata",
+          "offset": 5373952,
+          "size": 3014656,
+          "what": "device registry, settings, ZRHP host store (network backup)"
+        }
+      ],
+      "fw_update": null
+    },
+    {
+      "id": "thread-br-s3-hub-4mb",
+      "elf_sha256": "065ae992ec8a253b849bdade69b69055e70c5b12dcb8d3533e99ae0aebd2df1b",
+      "title": "Espressif Thread Border Router board, S3 (4 MB): zigbee-rs hub",
+      "product": "zigbee-rs-hub",
+      "firmware": "tbr-hub",
+      "chip": "esp32s3",
+      "chip_family": "ESP32-S3",
+      "flash_size": "4MB",
+      "layout": "safeboot-4mb",
+      "psram": "quad",
+      "features": [
+        "log-warn",
+        "mqtt",
+        "mqtt-lite",
+        "ota"
+      ],
+      "match": {
+        "embedded_psram_mb": [
+          0,
+          2,
+          4
+        ]
+      },
+      "note": "Safeboot layout: the updater (832 KiB), one 2 944 KiB app slot, 256 KiB hubdata (host store journal 128 KiB, the device catalog on demand only, no core dump partition); the MQTT bridge on its own client, no TLS in the hub (updates and their check through the updater, the web UI and Home Assistant, which also fetch the definitions the hub's devices need); the Zigbee device OTA server for images a client streams (the web UI's Updates tab, Home Assistant), no image store; no advanced console, no remote radio; the Health tab without the counters, energy scans and a device's hours. Device records of 0.4.x are not read: to keep a 0.4.x board's devices with tools/flow/s3_relayout.py, start 0.5.0's app first. Quad PSRAM (WROOM-1 N4R2/N8R2, S3FH4R2) or none.",
+      "connect": "Connect the S3's USB port: USB2 on the board (USB1 is the H2's). A board running Espressif's firmware shows the S3's USB-Serial-JTAG port directly.",
+      "connect_steps": [
+        "After the install the S3 boots tbr-hub in bridge mode (the default without a stored mode); the console commands mode hub and wifi set <ssid> <password> (second serial port) make it a hub."
+      ],
+      "app_version": "tbr-hub-0.6.0",
+      "safeboot_version": "zrh-safeboot-0.1.1",
+      "safeboot_elf_sha256": "e0ed60b0271f890a1a34f3c5c6659bddf00b16846cc7f065a0e0a7de39c629c3",
+      "files": {
+        "merged": {
+          "name": "tbr-hub-0.6.0-4mb-merged.bin",
+          "size": 4194304,
+          "sha256": "8bd38693c6a92af8abcd2a6cb83f376784d23df0dc61c292891ce4775d9cdd45",
+          "offset": 0
+        },
+        "bootloader": {
+          "name": "tbr-hub-0.6.0-4mb-bootloader.bin",
+          "size": 20032,
+          "sha256": "0b366c745a31fe4ab9b8d2a63c95c1c3ff0b317c45bfac30f56a5025ab01cd6c",
+          "offset": 0
+        },
+        "partition_table": {
+          "name": "tbr-hub-0.6.0-4mb-partition-table.bin",
+          "size": 3072,
+          "sha256": "7a19980d64ec68162107e3cccbe714924d085fee237521d7b12672ecbd337854",
+          "offset": 32768
+        },
+        "otadata": {
+          "name": "tbr-hub-0.6.0-4mb-otadata.bin",
+          "size": 8192,
+          "sha256": "8ba3b110139f45443d4f268d1a3373ef99a1718b71d51664531b83ee2d4b91a3",
+          "offset": 57344
+        },
+        "safeboot": {
+          "name": "zrh-safeboot-0.1.1-4mb.bin",
+          "size": 811632,
+          "sha256": "7a84ab840a679ff78fe2331fa5bbaea6dda1d098ed117cf7c475af5e8676ded2",
+          "offset": 65536
+        },
+        "app": {
+          "name": "tbr-hub-0.6.0-4mb-app.bin",
+          "size": 2941840,
+          "sha256": "fb91e6773d9e5916c53faa336b67ecbc846fabac2f2e0030913c598c195689e7",
+          "offset": 917504
+        }
+      },
+      "flash": [
+        "bootloader",
+        "partition_table",
+        "otadata",
+        "safeboot",
+        "app"
+      ],
+      "preserved": [
+        {
+          "name": "nvs",
+          "offset": 36864,
+          "size": 20480,
+          "what": "Wi-Fi credentials, boot mode, API token"
+        },
+        {
+          "name": "hubdata",
+          "offset": 3932160,
+          "size": 262144,
+          "what": "device registry, settings, ZRHP host store (network backup)"
+        }
+      ],
+      "fw_update": null
+    },
+    {
+      "id": "thread-br-s3-hub-4mb-opi",
+      "elf_sha256": "561f90ef0df784c0193d2d1c74aaf36d8bf4c5a1154d06479bcb5bbdcf748190",
+      "title": "Espressif Thread Border Router board, S3 (4 MB): zigbee-rs hub, octal PSRAM",
+      "product": "zigbee-rs-hub",
+      "firmware": "tbr-hub",
+      "chip": "esp32s3",
+      "chip_family": "ESP32-S3",
+      "flash_size": "4MB",
+      "layout": "safeboot-4mb",
+      "psram": "octal",
+      "features": [
+        "log-warn",
+        "mqtt",
+        "mqtt-lite",
+        "ota"
+      ],
+      "match": {
+        "embedded_psram_mb": [
+          8,
+          16
+        ]
+      },
+      "note": "Safeboot layout: the updater (832 KiB), one 2 944 KiB app slot, 256 KiB hubdata (host store journal 128 KiB, the device catalog on demand only, no core dump partition); the MQTT bridge on its own client, no TLS in the hub (updates and their check through the updater, the web UI and Home Assistant, which also fetch the definitions the hub's devices need); the Zigbee device OTA server for images a client streams (the web UI's Updates tab, Home Assistant), no image store; no advanced console, no remote radio; the Health tab without the counters, energy scans and a device's hours. Device records of 0.4.x are not read: to keep a 0.4.x board's devices with tools/flow/s3_relayout.py, start 0.5.0's app first. Octal PSRAM (WROOM-1 N4R8/N8R8/N16R8, ESP32-S3R8/R16V die).",
+      "connect": "Connect the S3's USB port: USB2 on the board (USB1 is the H2's). A board running Espressif's firmware shows the S3's USB-Serial-JTAG port directly.",
+      "connect_steps": [
+        "After the install the S3 boots tbr-hub in bridge mode (the default without a stored mode); the console commands mode hub and wifi set <ssid> <password> (second serial port) make it a hub."
+      ],
+      "app_version": "tbr-hub-0.6.0",
+      "safeboot_version": "zrh-safeboot-0.1.1",
+      "safeboot_elf_sha256": "e0ed60b0271f890a1a34f3c5c6659bddf00b16846cc7f065a0e0a7de39c629c3",
+      "files": {
+        "merged": {
+          "name": "tbr-hub-0.6.0-4mb-opi-merged.bin",
+          "size": 4194304,
+          "sha256": "b5c5589cb12c063bcda0bd5f96df4dcc6d7feead82ba151de6a3494845c5ebad",
+          "offset": 0
+        },
+        "bootloader": {
+          "name": "tbr-hub-0.6.0-4mb-opi-bootloader.bin",
+          "size": 20032,
+          "sha256": "0b366c745a31fe4ab9b8d2a63c95c1c3ff0b317c45bfac30f56a5025ab01cd6c",
+          "offset": 0
+        },
+        "partition_table": {
+          "name": "tbr-hub-0.6.0-4mb-opi-partition-table.bin",
+          "size": 3072,
+          "sha256": "7a19980d64ec68162107e3cccbe714924d085fee237521d7b12672ecbd337854",
+          "offset": 32768
+        },
+        "otadata": {
+          "name": "tbr-hub-0.6.0-4mb-opi-otadata.bin",
+          "size": 8192,
+          "sha256": "8ba3b110139f45443d4f268d1a3373ef99a1718b71d51664531b83ee2d4b91a3",
+          "offset": 57344
+        },
+        "safeboot": {
+          "name": "zrh-safeboot-0.1.1-4mb.bin",
+          "size": 811632,
+          "sha256": "7a84ab840a679ff78fe2331fa5bbaea6dda1d098ed117cf7c475af5e8676ded2",
+          "offset": 65536
+        },
+        "app": {
+          "name": "tbr-hub-0.6.0-4mb-opi-app.bin",
+          "size": 2942928,
+          "sha256": "8e03c579010453543ef8e098b3ba8e4207d0e5c34e361eaae5267defb88a7782",
+          "offset": 917504
+        }
+      },
+      "flash": [
+        "bootloader",
+        "partition_table",
+        "otadata",
+        "safeboot",
+        "app"
+      ],
+      "preserved": [
+        {
+          "name": "nvs",
+          "offset": 36864,
+          "size": 20480,
+          "what": "Wi-Fi credentials, boot mode, API token"
+        },
+        {
+          "name": "hubdata",
+          "offset": 3932160,
+          "size": 262144,
+          "what": "device registry, settings, ZRHP host store (network backup)"
+        }
+      ],
+      "fw_update": null
+    },
+    {
+      "id": "thread-br-s3-hub-8mb-devtools",
+      "elf_sha256": "3f4802a3d4edc6b1d685d5149a5e904d363420ed4e6eb5d01698ce7c7893cd6f",
+      "title": "Espressif Thread Border Router board, S3 (8 MB): zigbee-rs hub, Developer edition (devtools)",
+      "product": "zigbee-rs-hub",
+      "firmware": "tbr-hub",
+      "chip": "esp32s3",
+      "chip_family": "ESP32-S3",
+      "flash_size": "8MB",
+      "layout": "safeboot-8mb",
+      "psram": "quad",
+      "features": [
+        "mqtt",
+        "advanced",
+        "catalog-fetch",
+        "dev",
+        "json-migration",
+        "ota",
+        "ota-store"
+      ],
+      "edition": "devtools",
+      "size_group": "thread-br-s3-hub-devtools",
+      "size_group_title": "Espressif Thread Border Router board, S3 (8 MB, octal/quad PSRAM, detected): zigbee-rs hub, Developer edition (devtools)",
+      "match": {
+        "embedded_psram_mb": [
+          0,
+          2,
+          4
+        ]
+      },
+      "note": "Developer edition of the 8 MB image, for developers: the web UI's developer tools (the ZCL/Tuya console) always on, without the developer mode switch; otherwise the 8 MB image (MQTT, Zigbee device OTA with its store). Same layout: switching between the two keeps nvs and hubdata. Quad PSRAM (WROOM-1 N4R2/N8R2, S3FH4R2) or none.",
+      "connect": "Connect the S3's USB port: USB2 on the board (USB1 is the H2's). A board running Espressif's firmware shows the S3's USB-Serial-JTAG port directly.",
+      "connect_steps": [
+        "After the install the S3 boots tbr-hub in bridge mode (the default without a stored mode); the console commands mode hub and wifi set <ssid> <password> (second serial port) make it a hub."
+      ],
+      "app_version": "tbr-hub-0.6.0",
+      "safeboot_version": "zrh-safeboot-0.1.1",
+      "safeboot_elf_sha256": "e0ed60b0271f890a1a34f3c5c6659bddf00b16846cc7f065a0e0a7de39c629c3",
+      "files": {
+        "merged": {
+          "name": "tbr-hub-0.6.0-8mb-devtools-merged.bin",
+          "size": 8388608,
+          "sha256": "5ff30438097cc2fd1d76d5fd4ab397a038a8f42ccc5889e5485b69a692cb4fe8",
+          "offset": 0
+        },
+        "bootloader": {
+          "name": "tbr-hub-0.6.0-8mb-devtools-bootloader.bin",
+          "size": 20032,
+          "sha256": "e86c35d9303144a2725e2c95450c9b853c68683abe626664fefea55e6e034a2e",
+          "offset": 0
+        },
+        "partition_table": {
+          "name": "tbr-hub-0.6.0-8mb-devtools-partition-table.bin",
+          "size": 3072,
+          "sha256": "dc2081d888d65f7d7568fc81d354ccbc23d0aaa73624ed7ccf7ae7f9ca275a1a",
+          "offset": 32768
+        },
+        "otadata": {
+          "name": "tbr-hub-0.6.0-8mb-devtools-otadata.bin",
+          "size": 8192,
+          "sha256": "8ba3b110139f45443d4f268d1a3373ef99a1718b71d51664531b83ee2d4b91a3",
+          "offset": 61440
+        },
+        "safeboot": {
+          "name": "zrh-safeboot-0.1.1-8mb.bin",
+          "size": 811632,
+          "sha256": "833ab6da56ddfd8e282d2d1749fc20f62c45fd518839c325d444a742a3ada041",
+          "offset": 131072
+        },
+        "app": {
+          "name": "tbr-hub-0.6.0-8mb-devtools-app.bin",
+          "size": 3304064,
+          "sha256": "f3b968996a50e0e6c3e2cd044dcabb8170ee8376ba30ac689597e94059844eb0",
+          "offset": 1179648
+        }
+      },
+      "flash": [
+        "bootloader",
+        "partition_table",
+        "otadata",
+        "safeboot",
+        "app"
+      ],
+      "preserved": [
+        {
+          "name": "nvs",
+          "offset": 36864,
+          "size": 24576,
+          "what": "Wi-Fi credentials, boot mode, API token"
+        },
+        {
+          "name": "hubdata",
+          "offset": 5373952,
+          "size": 3014656,
+          "what": "device registry, settings, ZRHP host store (network backup)"
+        }
+      ],
+      "fw_update": null
+    },
+    {
+      "id": "thread-br-s3-hub-8mb-devtools-opi",
+      "elf_sha256": "14d3842c3b3f1c3e5a9491398e88b831693f0a3e725f0f52b221e9eb4694c8c8",
+      "title": "Espressif Thread Border Router board, S3 (8 MB): zigbee-rs hub, Developer edition (devtools), octal PSRAM",
+      "product": "zigbee-rs-hub",
+      "firmware": "tbr-hub",
+      "chip": "esp32s3",
+      "chip_family": "ESP32-S3",
+      "flash_size": "8MB",
+      "layout": "safeboot-8mb",
+      "psram": "octal",
+      "features": [
+        "mqtt",
+        "advanced",
+        "catalog-fetch",
+        "dev",
+        "json-migration",
+        "ota",
+        "ota-store"
+      ],
+      "edition": "devtools",
+      "size_group": "thread-br-s3-hub-devtools",
+      "size_group_title": "Espressif Thread Border Router board, S3 (8 MB, octal/quad PSRAM, detected): zigbee-rs hub, Developer edition (devtools)",
+      "match": {
+        "embedded_psram_mb": [
+          8,
+          16
+        ]
+      },
+      "note": "Developer edition of the 8 MB image, for developers: the web UI's developer tools (the ZCL/Tuya console) always on, without the developer mode switch; otherwise the 8 MB image (MQTT, Zigbee device OTA with its store). Same layout: switching between the two keeps nvs and hubdata. Octal PSRAM (WROOM-1 N4R8/N8R8/N16R8, ESP32-S3R8/R16V die).",
+      "connect": "Connect the S3's USB port: USB2 on the board (USB1 is the H2's). A board running Espressif's firmware shows the S3's USB-Serial-JTAG port directly.",
+      "connect_steps": [
+        "After the install the S3 boots tbr-hub in bridge mode (the default without a stored mode); the console commands mode hub and wifi set <ssid> <password> (second serial port) make it a hub."
+      ],
+      "app_version": "tbr-hub-0.6.0",
+      "safeboot_version": "zrh-safeboot-0.1.1",
+      "safeboot_elf_sha256": "e0ed60b0271f890a1a34f3c5c6659bddf00b16846cc7f065a0e0a7de39c629c3",
+      "files": {
+        "merged": {
+          "name": "tbr-hub-0.6.0-8mb-devtools-opi-merged.bin",
+          "size": 8388608,
+          "sha256": "559f8fe600e997df3b5af1ceac921f532ecce454bd83bdc59fe60541eeb2e238",
+          "offset": 0
+        },
+        "bootloader": {
+          "name": "tbr-hub-0.6.0-8mb-devtools-opi-bootloader.bin",
+          "size": 20032,
+          "sha256": "e86c35d9303144a2725e2c95450c9b853c68683abe626664fefea55e6e034a2e",
+          "offset": 0
+        },
+        "partition_table": {
+          "name": "tbr-hub-0.6.0-8mb-devtools-opi-partition-table.bin",
+          "size": 3072,
+          "sha256": "dc2081d888d65f7d7568fc81d354ccbc23d0aaa73624ed7ccf7ae7f9ca275a1a",
+          "offset": 32768
+        },
+        "otadata": {
+          "name": "tbr-hub-0.6.0-8mb-devtools-opi-otadata.bin",
+          "size": 8192,
+          "sha256": "8ba3b110139f45443d4f268d1a3373ef99a1718b71d51664531b83ee2d4b91a3",
+          "offset": 61440
+        },
+        "safeboot": {
+          "name": "zrh-safeboot-0.1.1-8mb.bin",
+          "size": 811632,
+          "sha256": "833ab6da56ddfd8e282d2d1749fc20f62c45fd518839c325d444a742a3ada041",
+          "offset": 131072
+        },
+        "app": {
+          "name": "tbr-hub-0.6.0-8mb-devtools-opi-app.bin",
+          "size": 3305136,
+          "sha256": "af07382a169bf63ed4e5c115fd13a2f0e96eda95a63929d259276748753a0783",
+          "offset": 1179648
+        }
+      },
+      "flash": [
+        "bootloader",
+        "partition_table",
+        "otadata",
+        "safeboot",
+        "app"
+      ],
+      "preserved": [
+        {
+          "name": "nvs",
+          "offset": 36864,
+          "size": 24576,
+          "what": "Wi-Fi credentials, boot mode, API token"
+        },
+        {
+          "name": "hubdata",
+          "offset": 5373952,
+          "size": 3014656,
+          "what": "device registry, settings, ZRHP host store (network backup)"
+        }
+      ],
+      "fw_update": null
+    },
+    {
+      "id": "sonoff-dongle-max",
+      "title": "SONOFF Dongle Max (Dongle-M, MG24): zigbee-rs hub on SONOFF's EmberZNet NCP (experimental)",
+      "product": "zigbee-rs-hub",
+      "firmware": "zrh-donglem",
+      "chip": "esp32",
+      "chip_family": "ESP32",
+      "flash_size": "16MB",
+      "layout": "sonoff-dongle-m-stock",
+      "psram": "quad",
+      "features": [
+        "ezsp",
+        "zrhp",
+        "mqtt",
+        "advanced",
+        "ota",
+        "ota-store",
+        "catalog-fetch"
+      ],
+      "experimental": true,
+      "hardware_status": "bring-up tested; the hub runs on one lab unit; full hub HIL pending",
+      "web_install": false,
+      "note": "Experimental: the hub application on SONOFF's stock EmberZNet NCP (EZSP backend), with SONOFF's partition table, bootloader and application (ota_0) kept. The image also runs on the zigbee-rs ZRHP NCP and can replace the MG24's firmware through its Gecko bootloader (run on the lab unit in both directions). The hub runs on one lab unit (network formed, a sleepy device joined, interviewed and reporting; a network backup, a same-network restore and a Zigbee2MQTT-format import of its own network ran on it); the rest of its hardware checklist is pending. No Green Power; at most 8 groups on the hub's endpoint with SONOFF's NCP. Not installable through the web flasher: ESP Web Tools could erase the whole chip, which destroys SONOFF's firmware and factory data.",
+      "connect": "Plug the dongle into USB (CP2102N, \"SONOFF Dongle Max MG24\"); its DTR/RTS reset the ESP32 into the ROM loader, as esptool expects.",
+      "install_steps": [
+        "First, for either route, over USB: back up the whole flash (esptool read-flash 0 ALL; it holds the dongle's credentials, keep it private) and check otadata and the start of ota_1: esptool --chip esp32 --port <PORT> read-flash 0x5C000 0x2000 otadata.bin; then esptool --chip esp32 --port <PORT> read-flash 0x660000 0x100 ota1.bin; then python3 -c \"d=open('otadata.bin','rb').read(); s=open('zrh-donglem-0.6.0-otadata-ota1.bin','rb').read(); a=open('ota1.bin','rb').read(); print('OK' if d[:4]==bytes([1,0,0,0]) and (d[4096:]==bytes([255])*4096 or (d[4096:]==s and a[0x30:0x3c]==b'zrh-donglem-')) else 'STOP: not the stock otadata or no hub in ota_1, see docs/dongle-max.md')\". Continue only on OK (sector 0: SONOFF's seq 1, its application in ota_0; sector 1 blank, or this release's otadata sector with a zrh-donglem image in ota_1 after a USB install). Anything else (SONOFF's own updater moved its application to ota_1, stock confirm, a hub self-update): stop, see docs/dongle-max.md.",
+        "Recommended: SONOFF's web console of the dongle (http://<dongle address>/), Firmware > ESP32-D0WDR2-V3 > Upload & Flash Firmware, with the app file. SONOFF's firmware writes it into the other slot, ota_1, and selects it (not yet verified on hardware).",
+        "Or over USB with esptool (below): write the app first, then the otadata sector. Never erase the chip and never write a merged image: SONOFF's bootloader, partition table, nvs and files must stay.",
+        "SONOFF's firmware comes back with the console command stock confirm, or by writing the backup's otadata sector 1 (0x5D000, 4 KiB) back. A hub already running is updated through Settings > Hub firmware in its web UI.",
+        "First boot: console on the same port at 115200 8N1 (token prints the API token); the web UI is at http://<address>/ once Ethernet (DHCP) or Wi-Fi (wifi set <ssid> <password>) is up."
+      ],
+      "precheck": [
+        "esptool --chip esp32 --port <PORT> read-flash 0x5C000 0x2000 otadata.bin",
+        "esptool --chip esp32 --port <PORT> read-flash 0x660000 0x100 ota1.bin",
+        "python3 -c \"d=open('otadata.bin','rb').read(); s=open('zrh-donglem-0.6.0-otadata-ota1.bin','rb').read(); a=open('ota1.bin','rb').read(); print('OK' if d[:4]==bytes([1,0,0,0]) and (d[4096:]==bytes([255])*4096 or (d[4096:]==s and a[0x30:0x3c]==b'zrh-donglem-')) else 'STOP: not the stock otadata or no hub in ota_1, see docs/dongle-max.md')\""
+      ],
+      "app_version": "zrh-donglem-0.6.0",
+      "files": {
+        "app": {
+          "name": "zrh-donglem-0.6.0-app.bin",
+          "size": 3630096,
+          "sha256": "5e2fa777265cff6dbc1b36086560de0cdd6b59bb7dd75e7f1623bf6762023d02",
+          "offset": 6684672,
+          "partition": "ota_1",
+          "use": "SONOFF's web console (Upload & Flash Firmware) or USB"
+        },
+        "otadata_ota1": {
+          "name": "zrh-donglem-0.6.0-otadata-ota1.bin",
+          "size": 4096,
+          "sha256": "27d37171903e36378b7298a5917998c7282bb21a270484860a7e83f41a00a214",
+          "offset": 380928,
+          "partition": "otadata",
+          "use": "USB only: otadata sector 1, seq 2, selects ota_1"
+        }
+      },
+      "flash": [
+        "app",
+        "otadata_ota1"
+      ],
+      "stock_partition_table": {
+        "offset": 32768,
+        "size": 3072,
+        "sha256": "639d27a0418b260e0242fa6d4c93514bf5273c2ffd22f6229066ebac21f3ca66"
+      },
+      "preserved": [
+        {
+          "name": "bootloader",
+          "offset": 4096,
+          "size": 28672,
+          "what": "SONOFF's ESP-IDF v5.2.1 second-stage bootloader"
+        },
+        {
+          "name": "partition_table",
+          "offset": 32768,
+          "size": 4096,
+          "what": "SONOFF's stock table, unchanged"
+        },
+        {
+          "name": "nvs",
+          "offset": 114688,
+          "size": 262144,
+          "what": "SONOFF's settings and credentials; the hub adds its own namespace zrh"
+        },
+        {
+          "name": "otadata sector 0",
+          "offset": 376832,
+          "size": 4096,
+          "what": "SONOFF's entry selecting ota_0"
+        },
+        {
+          "name": "phy_init",
+          "offset": 385024,
+          "size": 4096,
+          "what": "RF calibration data"
+        },
+        {
+          "name": "ota_0",
+          "offset": 393216,
+          "size": 6291456,
+          "what": "SONOFF's application, kept until the hub's first self-update"
+        },
+        {
+          "name": "files",
+          "offset": 12976128,
+          "size": 3801088,
+          "what": "SONOFF's LittleFS (config, device info, MG24 factory data); at its first boot the hub copies SONOFF's blocks into a reserved area of it and keeps its own data there (stock confirm writes them back)"
+        }
+      ],
+      "fw_update": null,
+      "elf_sha256": "84e674fb404041ba38250be5b71519008431ad38b9b605f618acc0ee9ab63816"
+    },
+    {
+      "id": "sonoff-dongle-max-devtools",
+      "title": "SONOFF Dongle Max (Dongle-M, MG24): zigbee-rs hub on SONOFF's EmberZNet NCP, Developer edition (devtools) (experimental)",
+      "product": "zigbee-rs-hub",
+      "firmware": "zrh-donglem",
+      "chip": "esp32",
+      "chip_family": "ESP32",
+      "flash_size": "16MB",
+      "layout": "sonoff-dongle-m-stock",
+      "psram": "quad",
+      "features": [
+        "advanced",
+        "catalog-fetch",
+        "dev",
+        "ezsp",
+        "mqtt",
+        "ota",
+        "ota-store",
+        "zrhp"
+      ],
+      "edition": "devtools",
+      "experimental": true,
+      "hardware_status": "bring-up tested; the hub runs on one lab unit; full hub HIL pending",
+      "web_install": false,
+      "note": "Experimental: the hub application on SONOFF's stock EmberZNet NCP (EZSP backend), with SONOFF's partition table, bootloader and application (ota_0) kept. The image also runs on the zigbee-rs ZRHP NCP and can replace the MG24's firmware through its Gecko bootloader (run on the lab unit in both directions). The hub runs on one lab unit (network formed, a sleepy device joined, interviewed and reporting; a network backup, a same-network restore and a Zigbee2MQTT-format import of its own network ran on it); the rest of its hardware checklist is pending. No Green Power; at most 8 groups on the hub's endpoint with SONOFF's NCP. Not installable through the web flasher: ESP Web Tools could erase the whole chip, which destroys SONOFF's firmware and factory data.",
+      "connect": "Plug the dongle into USB (CP2102N, \"SONOFF Dongle Max MG24\"); its DTR/RTS reset the ESP32 into the ROM loader, as esptool expects.",
+      "install_steps": [
+        "First, for either route, over USB: back up the whole flash (esptool read-flash 0 ALL; it holds the dongle's credentials, keep it private) and check otadata and the start of ota_1: esptool --chip esp32 --port <PORT> read-flash 0x5C000 0x2000 otadata.bin; then esptool --chip esp32 --port <PORT> read-flash 0x660000 0x100 ota1.bin; then python3 -c \"d=open('otadata.bin','rb').read(); s=open('zrh-donglem-0.6.0-otadata-ota1.bin','rb').read(); a=open('ota1.bin','rb').read(); print('OK' if d[:4]==bytes([1,0,0,0]) and (d[4096:]==bytes([255])*4096 or (d[4096:]==s and a[0x30:0x3c]==b'zrh-donglem-')) else 'STOP: not the stock otadata or no hub in ota_1, see docs/dongle-max.md')\". Continue only on OK (sector 0: SONOFF's seq 1, its application in ota_0; sector 1 blank, or this release's otadata sector with a zrh-donglem image in ota_1 after a USB install). Anything else (SONOFF's own updater moved its application to ota_1, stock confirm, a hub self-update): stop, see docs/dongle-max.md.",
+        "Recommended: SONOFF's web console of the dongle (http://<dongle address>/), Firmware > ESP32-D0WDR2-V3 > Upload & Flash Firmware, with the app file. SONOFF's firmware writes it into the other slot, ota_1, and selects it (not yet verified on hardware).",
+        "Or over USB with esptool (below): write the app first, then the otadata sector. Never erase the chip and never write a merged image: SONOFF's bootloader, partition table, nvs and files must stay.",
+        "SONOFF's firmware comes back with the console command stock confirm, or by writing the backup's otadata sector 1 (0x5D000, 4 KiB) back. A hub already running is updated through Settings > Hub firmware in its web UI.",
+        "First boot: console on the same port at 115200 8N1 (token prints the API token); the web UI is at http://<address>/ once Ethernet (DHCP) or Wi-Fi (wifi set <ssid> <password>) is up."
+      ],
+      "precheck": [
+        "esptool --chip esp32 --port <PORT> read-flash 0x5C000 0x2000 otadata.bin",
+        "esptool --chip esp32 --port <PORT> read-flash 0x660000 0x100 ota1.bin",
+        "python3 -c \"d=open('otadata.bin','rb').read(); s=open('zrh-donglem-0.6.0-otadata-ota1.bin','rb').read(); a=open('ota1.bin','rb').read(); print('OK' if d[:4]==bytes([1,0,0,0]) and (d[4096:]==bytes([255])*4096 or (d[4096:]==s and a[0x30:0x3c]==b'zrh-donglem-')) else 'STOP: not the stock otadata or no hub in ota_1, see docs/dongle-max.md')\""
+      ],
+      "app_version": "zrh-donglem-0.6.0",
+      "files": {
+        "app": {
+          "name": "zrh-donglem-0.6.0-devtools-app.bin",
+          "size": 3630000,
+          "sha256": "b92265e76e3678ef68cbd8c5801bfe629abaf925ddafe77d9c04e2f4a3401bab",
+          "offset": 6684672,
+          "partition": "ota_1",
+          "use": "SONOFF's web console (Upload & Flash Firmware) or USB"
+        },
+        "otadata_ota1": {
+          "name": "zrh-donglem-0.6.0-otadata-ota1.bin",
+          "size": 4096,
+          "sha256": "27d37171903e36378b7298a5917998c7282bb21a270484860a7e83f41a00a214",
+          "offset": 380928,
+          "partition": "otadata",
+          "use": "USB only: otadata sector 1, seq 2, selects ota_1"
+        }
+      },
+      "flash": [
+        "app",
+        "otadata_ota1"
+      ],
+      "stock_partition_table": {
+        "offset": 32768,
+        "size": 3072,
+        "sha256": "639d27a0418b260e0242fa6d4c93514bf5273c2ffd22f6229066ebac21f3ca66"
+      },
+      "preserved": [
+        {
+          "name": "bootloader",
+          "offset": 4096,
+          "size": 28672,
+          "what": "SONOFF's ESP-IDF v5.2.1 second-stage bootloader"
+        },
+        {
+          "name": "partition_table",
+          "offset": 32768,
+          "size": 4096,
+          "what": "SONOFF's stock table, unchanged"
+        },
+        {
+          "name": "nvs",
+          "offset": 114688,
+          "size": 262144,
+          "what": "SONOFF's settings and credentials; the hub adds its own namespace zrh"
+        },
+        {
+          "name": "otadata sector 0",
+          "offset": 376832,
+          "size": 4096,
+          "what": "SONOFF's entry selecting ota_0"
+        },
+        {
+          "name": "phy_init",
+          "offset": 385024,
+          "size": 4096,
+          "what": "RF calibration data"
+        },
+        {
+          "name": "ota_0",
+          "offset": 393216,
+          "size": 6291456,
+          "what": "SONOFF's application, kept until the hub's first self-update"
+        },
+        {
+          "name": "files",
+          "offset": 12976128,
+          "size": 3801088,
+          "what": "SONOFF's LittleFS (config, device info, MG24 factory data); at its first boot the hub copies SONOFF's blocks into a reserved area of it and keeps its own data there (stock confirm writes them back)"
+        }
+      ],
+      "fw_update": null,
+      "elf_sha256": "6525a8d7a7f5a7a7b9d85842629ccc85564fe7df1b045411ca0c07ce6568baeb"
+    },
+    {
+      "id": "hmg01-plus",
+      "title": "HamGeek HMG-01 Plus (4 MB ESP32, CC2652P7): zigbee-rs hub lite edition on the zigbee-rs NCP (untested on hardware)",
+      "product": "zigbee-rs-hub",
+      "firmware": "zrh-lite",
+      "edition": "lite",
+      "chip": "esp32",
+      "chip_family": "ESP32",
+      "flash_size": "4MB",
+      "layout": "safeboot-lite-4mb",
+      "psram": null,
+      "features": [
+        "lite",
+        "zrhp"
+      ],
+      "experimental": true,
+      "hardware_status": "experimental: a first unit ran zrh-lite-znp 0.5.0 (boot, ZNP, Ethernet, web UI); the rest is untested",
+      "web_install": true,
+      "usb_erase": true,
+      "improv": {
+        "firmware": "zrh-lite",
+        "wait_time": 20
+      },
+      "note": "Lite edition (docs/lite-edition.md) for the HamGeek HMG-01 Plus: 4 MB classic ESP32 without PSRAM, LAN8720 Ethernet or Wi-Fi, CC2652P7 radio. Experimental. Safeboot layout: the updater (896 KiB), one 2 880 KiB app slot, 256 KiB hubdata; updates through the updater (it downloads the release; no TLS in the hub). No MQTT; one backend per image. Radio: the zigbee-rs NCP 0.1.7 or later on the CC2652P7 (flash it first, docs/hmg01-plus.md).",
+      "connect": "The HMG-01 Plus's USB-C port (CH340C, UART0 of the ESP32); esptool's DTR/RTS reset starts its ROM loader.",
+      "install_steps": [
+        "Experimental: a first HMG-01 Plus ran zrh-lite-znp 0.5.0; the rest is untested. Follow docs/hmg01-plus.md (which image for which radio firmware, the radio, the first boot). esptool 5; esptool 4.x spells the commands with underscores (read_flash, erase_flash, write_flash).",
+        "First, over USB (the CH340C's port; esptool resets the ESP32 into its ROM loader by itself): back up the whole flash twice and compare the copies (esptool --chip esp32 -p PORT -b 460800 read-flash 0 ALL hmg01-esp32-a.bin, then -b.bin); the backup holds the gateway's firmware and settings (XZG's) and is the way back.",
+        "Install: esptool --chip esp32 -p PORT erase-flash, then esptool --chip esp32 -p PORT -b 460800 write-flash 0x0 zrh-lite-0.6.0-full.bin (the whole 4 MB: bootloader, partition table, otadata, the updater and the hub; or the parts: write-flash 0x1000 zrh-lite-0.6.0-bootloader.bin 0x8000 zrh-lite-0.6.0-partitions.bin 0xE000 zrh-lite-0.6.0-otadata.bin 0x10000 zrh-safeboot-0.1.1-lite.bin 0xF0000 zrh-lite-0.6.0-app.bin).",
+        "Updates keep the settings and the data: Settings \u203a Firmware in the hub's web UI, or Home Assistant's update entity (the hub reboots into its updater, which installs the release from GitHub or the uploaded app file). The other lite image is the same upload of its app file (zrh-lite-0.6.0-app.bin names this one; the radio's firmware has to match).",
+        "First boot: console on the same port at 115200 8N1 (token prints the API token); the web UI is at http://<address>/ once Ethernet (DHCP) or Wi-Fi (wifi set <ssid> <password>) is up."
+      ],
+      "radio": "the zigbee-rs NCP 0.1.7 or later on the CC2652P7 (flash it first, docs/hmg01-plus.md)",
+      "app_version": "zrh-lite-0.6.0",
+      "safeboot_version": "zrh-safeboot-0.1.1",
+      "files": {
+        "full": {
+          "name": "zrh-lite-0.6.0-full.bin",
+          "size": 4194304,
+          "sha256": "735d7ee4cce903e0f1397bae364b9e178742f486aa000a8ab9a9968f5f6c2787",
+          "offset": 0,
+          "use": "after erase-flash, at 0x0: the whole 4 MB (bootloader, partition table, otadata, the updater, the app)"
+        },
+        "bootloader": {
+          "name": "zrh-lite-0.6.0-bootloader.bin",
+          "size": 24912,
+          "sha256": "1771b3e382b68ac4dd2be8a540a3db2a9fc669b60cd410bcef2c6f9c3c61d023",
+          "offset": 4096,
+          "use": "shared by zrh-lite and zrh-lite-znp (app rollback)"
+        },
+        "partition_table": {
+          "name": "zrh-lite-0.6.0-partitions.bin",
+          "size": 3072,
+          "sha256": "e04be5d0bf1122a61edc2d54e29354676e37d05ad820a99a2a89d2ec978759e1",
+          "offset": 32768,
+          "use": "shared by zrh-lite and zrh-lite-znp"
+        },
+        "otadata": {
+          "name": "zrh-lite-0.6.0-otadata.bin",
+          "size": 8192,
+          "sha256": "8ba3b110139f45443d4f268d1a3373ef99a1718b71d51664531b83ee2d4b91a3",
+          "offset": 57344,
+          "partition": "otadata",
+          "use": "a USB install: selects the hub's slot (ota_0), no trial"
+        },
+        "safeboot": {
+          "name": "zrh-safeboot-0.1.1-lite.bin",
+          "size": 860800,
+          "sha256": "1deb0c5e9d357e3f57b3ee613e9708d68c7e493b4a413b6536bb8f858f8961fa",
+          "offset": 65536,
+          "partition": "safeboot",
+          "use": "the updater (factory slot), shared by zrh-lite and zrh-lite-znp"
+        },
+        "app": {
+          "name": "zrh-lite-0.6.0-app.bin",
+          "size": 2846064,
+          "sha256": "5d87e1e752d243960fc425e4540d53dea65eeab682bc4fc11381002628149eeb",
+          "offset": 983040,
+          "partition": "app",
+          "use": "ota_0; also the file the updater installs (an upload, or the online install)"
+        }
+      },
+      "flash": [
+        "full"
+      ],
+      "preserved": [],
+      "fw_update": null,
+      "elf_sha256": "4d811b81ebd7d0675ecda1500b461a0872cd709e4272c253af937a0c4d9f5e08",
+      "safeboot_elf_sha256": "b319ce8212de23174c4e3f56b0c0eb9628f4ef8a09ff9c121bae957136b4e166"
+    },
+    {
+      "id": "hmg01-plus-znp",
+      "title": "HamGeek HMG-01 Plus (4 MB ESP32, CC2652P7): zigbee-rs hub lite edition on Koenkk's Z-Stack 3.x.0 (untested on hardware)",
+      "product": "zigbee-rs-hub",
+      "firmware": "zrh-lite-znp",
+      "edition": "lite",
+      "chip": "esp32",
+      "chip_family": "ESP32",
+      "flash_size": "4MB",
+      "layout": "safeboot-lite-4mb",
+      "psram": null,
+      "features": [
+        "lite",
+        "znp"
+      ],
+      "experimental": true,
+      "hardware_status": "experimental: a first unit ran zrh-lite-znp 0.5.0 (boot, ZNP, Ethernet, web UI); the rest is untested",
+      "web_install": true,
+      "usb_erase": true,
+      "improv": {
+        "firmware": "zrh-lite-znp",
+        "wait_time": 20
+      },
+      "note": "Lite edition (docs/lite-edition.md) for the HamGeek HMG-01 Plus: 4 MB classic ESP32 without PSRAM, LAN8720 Ethernet or Wi-Fi, CC2652P7 radio. Experimental. Safeboot layout: the updater (896 KiB), one 2 880 KiB app slot, 256 KiB hubdata; updates through the updater (it downloads the release; no TLS in the hub). No MQTT; one backend per image. Radio: Koenkk's Z-Stack 3.x.0 coordinator on the CC2652P7, as XZG leaves it.",
+      "connect": "The HMG-01 Plus's USB-C port (CH340C, UART0 of the ESP32); esptool's DTR/RTS reset starts its ROM loader.",
+      "install_steps": [
+        "Experimental: a first HMG-01 Plus ran zrh-lite-znp 0.5.0; the rest is untested. Follow docs/hmg01-plus.md (which image for which radio firmware, the radio, the first boot). esptool 5; esptool 4.x spells the commands with underscores (read_flash, erase_flash, write_flash).",
+        "First, over USB (the CH340C's port; esptool resets the ESP32 into its ROM loader by itself): back up the whole flash twice and compare the copies (esptool --chip esp32 -p PORT -b 460800 read-flash 0 ALL hmg01-esp32-a.bin, then -b.bin); the backup holds the gateway's firmware and settings (XZG's) and is the way back.",
+        "Install: esptool --chip esp32 -p PORT erase-flash, then esptool --chip esp32 -p PORT -b 460800 write-flash 0x0 zrh-lite-znp-0.6.0-full.bin (the whole 4 MB: bootloader, partition table, otadata, the updater and the hub; or the parts: write-flash 0x1000 zrh-lite-0.6.0-bootloader.bin 0x8000 zrh-lite-0.6.0-partitions.bin 0xE000 zrh-lite-0.6.0-otadata.bin 0x10000 zrh-safeboot-0.1.1-lite.bin 0xF0000 zrh-lite-znp-0.6.0-app.bin).",
+        "Updates keep the settings and the data: Settings \u203a Firmware in the hub's web UI, or Home Assistant's update entity (the hub reboots into its updater, which installs the release from GitHub or the uploaded app file). The other lite image is the same upload of its app file (zrh-lite-znp-0.6.0-app.bin names this one; the radio's firmware has to match).",
+        "First boot: console on the same port at 115200 8N1 (token prints the API token); the web UI is at http://<address>/ once Ethernet (DHCP) or Wi-Fi (wifi set <ssid> <password>) is up."
+      ],
+      "radio": "Koenkk's Z-Stack 3.x.0 coordinator on the CC2652P7, as XZG leaves it",
+      "app_version": "zrh-lite-znp-0.6.0",
+      "safeboot_version": "zrh-safeboot-0.1.1",
+      "files": {
+        "full": {
+          "name": "zrh-lite-znp-0.6.0-full.bin",
+          "size": 4194304,
+          "sha256": "0684393cc2404f01751dce75c4fd856201afff94733390ccb703c03c0415d02a",
+          "offset": 0,
+          "use": "after erase-flash, at 0x0: the whole 4 MB (bootloader, partition table, otadata, the updater, the app)"
+        },
+        "bootloader": {
+          "name": "zrh-lite-0.6.0-bootloader.bin",
+          "size": 24912,
+          "sha256": "1771b3e382b68ac4dd2be8a540a3db2a9fc669b60cd410bcef2c6f9c3c61d023",
+          "offset": 4096,
+          "use": "shared by zrh-lite and zrh-lite-znp (app rollback)"
+        },
+        "partition_table": {
+          "name": "zrh-lite-0.6.0-partitions.bin",
+          "size": 3072,
+          "sha256": "e04be5d0bf1122a61edc2d54e29354676e37d05ad820a99a2a89d2ec978759e1",
+          "offset": 32768,
+          "use": "shared by zrh-lite and zrh-lite-znp"
+        },
+        "otadata": {
+          "name": "zrh-lite-0.6.0-otadata.bin",
+          "size": 8192,
+          "sha256": "8ba3b110139f45443d4f268d1a3373ef99a1718b71d51664531b83ee2d4b91a3",
+          "offset": 57344,
+          "partition": "otadata",
+          "use": "a USB install: selects the hub's slot (ota_0), no trial"
+        },
+        "safeboot": {
+          "name": "zrh-safeboot-0.1.1-lite.bin",
+          "size": 860800,
+          "sha256": "1deb0c5e9d357e3f57b3ee613e9708d68c7e493b4a413b6536bb8f858f8961fa",
+          "offset": 65536,
+          "partition": "safeboot",
+          "use": "the updater (factory slot), shared by zrh-lite and zrh-lite-znp"
+        },
+        "app": {
+          "name": "zrh-lite-znp-0.6.0-app.bin",
+          "size": 2786800,
+          "sha256": "abc9ea9b8a5d71319773c6da5a3d9ad4359617e1c270ee1586954a88622e377b",
+          "offset": 983040,
+          "partition": "app",
+          "use": "ota_0; also the file the updater installs (an upload, or the online install)"
+        }
+      },
+      "flash": [
+        "full"
+      ],
+      "preserved": [],
+      "fw_update": null,
+      "elf_sha256": "a48e8085cc1dc74d424df1f5bff28173cadfc94be93e1015327686e45d3fb070",
+      "safeboot_elf_sha256": "b319ce8212de23174c4e3f56b0c0eb9628f4ef8a09ff9c121bae957136b4e166"
+    },
+    {
+      "id": "zbbridge-pro",
+      "title": "SONOFF Zigbee Bridge Pro (ZBBridge-P, 4 MB ESP32 + 2 MB PSRAM, CC2652P1F): zigbee-rs hub lite edition on Z-Stack 3.x.0 (untested on hardware)",
+      "product": "zigbee-rs-hub",
+      "firmware": "zrh-zbbp",
+      "edition": "lite",
+      "chip": "esp32",
+      "chip_family": "ESP32",
+      "flash_size": "4MB",
+      "layout": "safeboot-lite-4mb",
+      "psram": "quad",
+      "features": [
+        "lite",
+        "znp"
+      ],
+      "experimental": true,
+      "hardware_status": "untested: no unit has run the hub; pins from Tasmota's template and flasher",
+      "web_install": false,
+      "note": "Lite edition (docs/lite-edition.md, docs/zbbridge-pro.md) for the SONOFF Zigbee Bridge Pro (ZBBridge-P): classic ESP32-D0WD-V3 with 2 MB PSRAM (the hub's PSRAM profile: no device cap), 4 MB flash, Wi-Fi only, CC2652P1F radio. Untested on hardware. Safeboot layout: the updater (896 KiB, Wi-Fi only), one 2 880 KiB app slot, 256 KiB hubdata; updates through the updater. No MQTT. Radio: a Z-Stack 3.x.0 ZNP coordinator on the CC2652P1F: Koenkk's 20240710 build with the bootloader pin moved to DIO_8 (Tasmota's SonoffZBPro_coord_20240710.hex, flashed from the hub's web UI or through Tasmota, docs/zbbridge-pro.md); SONOFF's own radio firmware is refused (it reports no build revision).",
+      "connect": "A 3.3 V USB-UART adapter on header J3 inside the case (GND, GPIO0, RXD0, TXD0, 3V3); GPIO0 held to GND at power-up starts the ROM loader. The micro-USB socket is power only.",
+      "install_steps": [
+        "Untested on hardware: no Zigbee Bridge Pro has run the hub yet. Follow docs/zbbridge-pro.md (the radio's firmware first, the wiring, the first boot). esptool 5; esptool 4.x spells the commands with underscores (read_flash, erase_flash, write_flash).",
+        "The board has no USB-serial chip (its micro-USB is power only): open it and wire a 3.3 V USB-UART adapter to header J3 (GND to GND, the adapter's TX to RXD0, RX to TXD0, 3V3 to 3V3), and hold GPIO0 to GND while it powers up (the ROM loader); repeat that for every esptool command below.",
+        "First: back up the whole flash twice and compare the copies (esptool --chip esp32 -p PORT -b 460800 read-flash 0 0x400000 zbbp-esp32-a.bin, then -b.bin; cmp, or fc /b on Windows); the backup holds SONOFF's firmware and settings (or Tasmota's) and is the way back.",
+        "The radio: a Z-Stack 3.x.0 coordinator on the CC2652P1F (SONOFF's own radio firmware is refused); docs/zbbridge-pro.md says how (from the hub's web UI after this install, or through Tasmota before it).",
+        "Install: esptool --chip esp32 -p PORT erase-flash, then esptool --chip esp32 -p PORT -b 460800 write-flash 0x0 zrh-zbbp-0.6.0-full.bin (the whole 4 MB: bootloader, partition table, otadata, the updater and the hub; or the parts: write-flash 0x1000 zrh-zbbp-0.6.0-bootloader.bin 0x8000 zrh-zbbp-0.6.0-partitions.bin 0xE000 zrh-zbbp-0.6.0-otadata.bin 0x10000 zrh-safeboot-0.1.1-zbbp.bin 0xF0000 zrh-zbbp-0.6.0-app.bin).",
+        "First boot: console on the same adapter at 115200 8N1 (token prints the API token); Wi-Fi with wifi set <ssid> <password>, or the setup access point zrh-zbbridge-pro-XXXX the hub opens after 30 s without a network; the web UI at http://<address>/. Updates then come from the web UI or Home Assistant, without the adapter."
+      ],
+      "radio": "a Z-Stack 3.x.0 ZNP coordinator on the CC2652P1F: Koenkk's 20240710 build with the bootloader pin moved to DIO_8 (Tasmota's SonoffZBPro_coord_20240710.hex, flashed from the hub's web UI or through Tasmota, docs/zbbridge-pro.md); SONOFF's own radio firmware is refused (it reports no build revision)",
+      "app_version": "zrh-zbbp-0.6.0",
+      "safeboot_version": "zrh-safeboot-0.1.1",
+      "files": {
+        "full": {
+          "name": "zrh-zbbp-0.6.0-full.bin",
+          "size": 4194304,
+          "sha256": "7e0bb56aaa4301e313fe9e36fd2076b08e77133698232fd5f57c1915f2624cf1",
+          "offset": 0,
+          "use": "after erase-flash, at 0x0: the whole 4 MB (bootloader, partition table, otadata, the updater, the app)"
+        },
+        "bootloader": {
+          "name": "zrh-zbbp-0.6.0-bootloader.bin",
+          "size": 24912,
+          "sha256": "6f9f06af9ae6555eed0670587ff4c5bdb3bb648474c287691aecad4bb2becc25",
+          "offset": 4096,
+          "use": "the PSRAM build's (chip revision 3, app rollback)"
+        },
+        "partition_table": {
+          "name": "zrh-zbbp-0.6.0-partitions.bin",
+          "size": 3072,
+          "sha256": "e04be5d0bf1122a61edc2d54e29354676e37d05ad820a99a2a89d2ec978759e1",
+          "offset": 32768,
+          "use": "the lite safeboot table"
+        },
+        "otadata": {
+          "name": "zrh-zbbp-0.6.0-otadata.bin",
+          "size": 8192,
+          "sha256": "8ba3b110139f45443d4f268d1a3373ef99a1718b71d51664531b83ee2d4b91a3",
+          "offset": 57344,
+          "partition": "otadata",
+          "use": "a USB install: selects the hub's slot (ota_0), no trial"
+        },
+        "safeboot": {
+          "name": "zrh-safeboot-0.1.1-zbbp.bin",
+          "size": 817248,
+          "sha256": "457e81f0939529db9d346d390248274bc86792742770031e7d07d93f49a784e1",
+          "offset": 65536,
+          "partition": "safeboot",
+          "use": "the updater for this board (factory slot; Wi-Fi only)"
+        },
+        "app": {
+          "name": "zrh-zbbp-0.6.0-app.bin",
+          "size": 2786864,
+          "sha256": "41390a0ef87bcba53d686b27b191e13ea8f14e8e05f4e4b8e28ebfc67921c6c1",
+          "offset": 983040,
+          "partition": "app",
+          "use": "ota_0; also the file the updater installs (an upload, or the online install)"
+        }
+      },
+      "flash": [
+        "full"
+      ],
+      "preserved": [],
+      "fw_update": null,
+      "elf_sha256": "314df9e4b6f44f61dfddcb12e8e6fc8d0180b6df865875e2a1e6b6105b986f58",
+      "safeboot_elf_sha256": "e0f229d7e4d713bad003193b96054dc9abe6e3f40395743966e98dda6f4f445b"
+    }
+  ],
+  "signature": "unsigned"
+}

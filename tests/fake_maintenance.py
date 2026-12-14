@@ -76,6 +76,9 @@ class FakeMaintenance:
         self.hub = hub
         # `hub/info` `maintenance`; None: not reported.
         self.maintenance: list[str] | None = None
+        # `firmware/*` answered while `maintenance` is not reported (hub 0.6.0 before its NCP
+        # session is up).
+        self.firmware_unlisted = False
         self.edition = "standard"
         # network/backup: the next result, or an error (code, message).
         self.backup = ocb()
@@ -301,7 +304,9 @@ class FakeMaintenance:
             await ok({"rebooting": True})
             self.reboots += 1
             asyncio.get_running_loop().call_later(0.05, self._rebooted)
-        elif kind.startswith("firmware/") and "firmware" in (self.maintenance or []):
+        elif kind.startswith("firmware/") and (
+            "firmware" in (self.maintenance or []) or self.firmware_unlisted
+        ):
             await self._firmware(kind, req, ok, err)
         elif kind.startswith("ncp/update/") and "ncp_update" in (self.maintenance or []):
             await self._ncp(kind, req, ok, err)
@@ -654,6 +659,7 @@ class FakeGithub:
         """Listen."""
         app = web.Application()
         app.router.add_get("/repos/{owner}/{repo}/releases", self._list)
+        app.router.add_get("/repos/{owner}/{repo}/releases/latest", self._latest)
         app.router.add_get("/download/{tag}/{name}", self._asset)
         self._runner = web.AppRunner(app)
         await self._runner.setup()
@@ -672,8 +678,22 @@ class FakeGithub:
     async def _list(self, request: web.Request) -> web.Response:
         repo = f"{request.match_info['owner']}/{request.match_info['repo']}"
         self.requests.append(f"list {repo}")
-        items = [{k: v for k, v in r.items() if k != "_files"} for r in self.releases.get(repo, [])]
+        per_page = int(request.query.get("per_page", 30))
+        items = [
+            {k: v for k, v in r.items() if k != "_files"}
+            for r in self.releases.get(repo, [])[:per_page]
+        ]
         return web.Response(text=json.dumps(items), content_type="application/json")
+
+    async def _latest(self, request: web.Request) -> web.Response:
+        # GitHub's latest release: the newest that is neither a draft nor a pre-release.
+        repo = f"{request.match_info['owner']}/{request.match_info['repo']}"
+        self.requests.append(f"latest {repo}")
+        for r in self.releases.get(repo, []):
+            if not r.get("draft") and not r.get("prerelease"):
+                rel = {k: v for k, v in r.items() if k != "_files"}
+                return web.Response(text=json.dumps(rel), content_type="application/json")
+        raise web.HTTPNotFound
 
     async def _asset(self, request: web.Request) -> web.Response:
         tag, name = request.match_info["tag"], request.match_info["name"]

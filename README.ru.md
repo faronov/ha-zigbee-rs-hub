@@ -1,5 +1,5 @@
 [English](README.md) | **Русский**
-<!-- source: README.md sha256:38d3bde5ee57 -->
+<!-- source: README.md sha256:00cccb844dc3 -->
 
 # zigbee-rs hub для Home Assistant
 
@@ -180,6 +180,26 @@ Thread Border Router с NCP на ESP32-H2, SONOFF Dongle Max, lite-редакц�
   Wi-Fi). Хабы без этого API сущности не получают: S3 с таблицами 0.4.x
   (один раз установите 0.5.0 через веб-прошивальщик) и lite-хаб на
   промежуточной таблице 0.5.0.
+  Любая плата релиза обновляется так же, по записи релиза, которую
+  называет её `firmware/status` `board` (в хабе 0.7.0 ещё: SONOFF Zigbee
+  Bridge Pro `zbbridge-pro`, AVATTO GW90-TI `avatto-gw90`, eWeLink
+  ZB-GW03 `eachen-zb-gw03`, SONOFF ZBBridge-PR2 `sonoff-zbbridge-pr2` и
+  `sonoff-zbbridge-pr2-matter`, Dongle Max `sonoff-dongle-max`); хаб 0.6.0
+  не сообщает `maintenance`, пока не поднялась сессия NCP, поэтому
+  сущность появляется, когда хаб отвечает на `firmware/status` или
+  объявляет список (`hub_updated`).
+  **Где её найти**: Home Assistant показывает сущность обновления в
+  *Настройки › Обновления* (Settings › Updates) только пока она
+  предлагает обновление. Иначе она на странице устройства хаба (*Настройки › Устройства и службы ›
+  zigbee-rs hub*, устройство хаба, раздел *Configuration*: **Прошивка хаба**)
+  и показывает *Up-to-date*, в том числе когда проверка не нашла ничего,
+  что можно предложить. Её атрибут `update_check` говорит, что нашла
+  последняя проверка: `ok` или почему ничего не предложено (проверка не
+  удалась, релиз не подписан или старее прошивки хаба, в релизе нет образа
+  для этого хаба); `board`, `image`, `release_board` и `install_method`
+  показывают, по чему выбран образ. Если в релизе нет образа для хаба,
+  появляется проблема (repair) *в релизе … нет образа для этого хаба* с
+  платой, которую сообщает хаб, и платами релиза.
 - **Подписи релизов** (обе сущности прошивки; zigbee-rs-hub
   [docs/release-signing.md](https://github.com/faronov/zigbee-rs-hub/blob/main/docs/release-signing.md)):
   `release-manifest.json.sig` релиза проверяется ключами релизов Ed25519,
@@ -600,6 +620,7 @@ Thread Border Router с NCP на ESP32-H2, SONOFF Dongle Max, lite-редакц�
 | Сущность `update` «Прошивка хаба» (SONOFF Dongle Max) | 0.3.0 |
 | Сущность `update` «Прошивка хаба» (Thread BR S3, разметка safeboot), «Прошивка радио» для его H2 | 0.5.0 |
 | Сущность `update` «Прошивка хаба» (lite-редакция, HMG-01 Plus, таблица safeboot) | 0.6.0 (программа обновления lite-образов; менять интеграцию не нужно) |
+| Сущность `update` «Прошивка хаба» (SONOFF Zigbee Bridge Pro, AVATTO GW90-TI, eWeLink ZB-GW03, SONOFF ZBBridge-PR2) | 0.6.0 (Zigbee Bridge Pro), 0.7.0 (первые релизы остальных); хаб 0.6.0 до подъёма сессии NCP — по ответу на `firmware/status` |
 | Сущность `update` «Прошивка радио», `ncp_update` (SONOFF Dongle Max) | 0.4.2 |
 | Изображения устройств (параметр; `definition_model` в записи устройства) | 0.1.8 |
 | Удаление с ожиданием устройства (проблемы об ожидающем и неудавшемся удалении с принудительным удалением, `cancel` в `remove_device`) | 0.4.4 (API 1.6); раньше Delete device и `remove_device` (`force`) удаляют сразу |
