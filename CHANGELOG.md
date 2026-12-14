@@ -8,6 +8,17 @@ with the hub firmware, from `integrations/home-assistant` of
 history is kept in this repository). The README's compatibility table lists
 the hub firmware each version needs.
 
+## Unreleased
+
+- **A connection lost while connecting is connected again.** When the hub
+  closed the connection after the snapshot, while the integration still
+  read the automations, the settings, the network map or the network
+  health (requests whose failure it tolerates), the integration took
+  the closed connection for an established one: the entities came back with
+  the snapshot's states and no reconnect followed, until a restart. The
+  reconnect now tries again. (The cause of the occasionally failing test
+  `test_an_oversized_message_reconnects`.)
+
 ## 0.12.0 (2026-12-13)
 
 For hub 0.7.0 (API 1.12) and zigbee-rs NCP 0.1.9, the first releases

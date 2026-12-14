@@ -283,6 +283,11 @@ class ZigbeeRsHub:
             await self.settings.async_connected(client)
             await self.topology.async_connected(client)
             await self.net_health.async_connected(client)
+            # The steps after the snapshot take a failed request in their
+            # stride, and `_on_closed` leaves a close while connecting to us:
+            # a connection lost meanwhile must not end up `connected`.
+            if client.closed.is_set():
+                raise CannotConnect("connection closed while connecting")
         except TimeoutError as err:
             await client.close()
             self.client = None

@@ -350,18 +350,50 @@ async def test_an_oversized_message_reconnects(
 ) -> None:
     """A message over `MAX_MESSAGE` closes the connection with a warning;
     the integration connects again."""
+    hub = setup_entry.runtime_data
     conns = fake_hub.connections
     with patch("custom_components.zigbee_rs_hub.api.MAX_MESSAGE", 64 * 1024):
         # The patched limit applies to the next connection.
         await fake_hub.drop()
-        await wait_for(hass, lambda: fake_hub.connections == conns + 1 and fake_hub.sockets)
+        # Fully connected again: the message arrives on an established connection.
+        await wait_for(hass, lambda: fake_hub.connections == conns + 1 and hub.connected)
         big = {"type": "event", "id": 999, "seq": 1, "event": {"topic": "x", "pad": "x" * 100_000}}
+        assert fake_hub.sockets
         for ws, _ in list(fake_hub.sockets):
             await ws.send_json(big)
-        await wait_for(hass, lambda: fake_hub.connections >= conns + 2)
+        await wait_for(hass, lambda: fake_hub.connections == conns + 2 and hub.connected)
     assert "sent a message over 65536 bytes" in caplog.text
     temp_id = eid(hass, "sensor", TEMP_UID)
     await wait_for(hass, lambda: hass.states.get(temp_id).state == "21.4")
+
+
+async def test_a_connection_lost_while_connecting_reconnects(
+    hass: HomeAssistant, fake_hub: FakeHub, setup_entry: MockConfigEntry
+) -> None:
+    """The hub drops the connection after the snapshot, while the integration
+    still reads the rest (here the network health): it connects again rather
+    than taking the closed connection for an established one."""
+    hub = setup_entry.runtime_data
+    conns = fake_hub.connections
+    read_health = hub.net_health.async_connected
+    dropped = asyncio.Event()
+
+    async def drop_once(client) -> None:
+        if not dropped.is_set():
+            dropped.set()
+            await fake_hub.drop()
+            await client.closed.wait()
+        await read_health(client)
+
+    with patch.object(hub.net_health, "async_connected", drop_once):
+        await fake_hub.drop()
+        await wait_for(hass, lambda: fake_hub.connections == conns + 2 and hub.connected)
+    assert dropped.is_set()
+    assert hub.client is not None and hub.client.connected
+    temp_id = eid(hass, "sensor", TEMP_UID)
+    await wait_for(hass, lambda: hass.states.get(temp_id).state == "21.4")
+    await fake_hub.push_state(TEMP_UID, 19.5)
+    await wait_for(hass, lambda: hass.states.get(temp_id).state == "19.5")
 
 
 async def test_setup_retries_when_hub_is_down(
