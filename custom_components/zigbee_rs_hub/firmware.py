@@ -1,11 +1,15 @@
 """Firmware of the hub itself and of its NCP, from GitHub releases.
 
 Hub: a hub with the self-update API (`firmware/*`, maintenance feature
-`firmware`) gets an `update` entity. The newest `hub-v*` release of
+`firmware`; a hub 0.6.0 that lists no `maintenance` yet but answers
+`firmware/status`) gets an `update` entity. The newest `hub-v*` release of
 faronov/zigbee-rs-hub names its images per board in `release-manifest.json`;
-the board is the one `firmware/status` names (`board`), else it is picked by
+the board is the one `firmware/status` names (`board`: the safeboot layouts'
+and the Dongle Max's), else it is picked by
 the running image (`zrh-donglem`, `tbr-hub`), the edition (`devtools`) and
-the PSRAM variant (`hub/system`). Home Assistant downloads the app image and
+the PSRAM variant (`hub/system`). A release without a single image for the
+hub raises a repair issue (`hub_board_unknown`); the entity's `update_check`
+attribute says why nothing is offered. Home Assistant downloads the app image and
 checks its SHA-256 against the manifest and `SHA256SUMS`; then:
 
 - A/B slots (the gateways: SONOFF Dongle Max, SLZB-06; docs/dongle-max.md
@@ -122,6 +126,12 @@ API_HEADERS = {
     "User-Agent": "zigbee-rs-hub-home-assistant",
 }
 RELEASES_TTL = 6 * 3600.0
+# `GET /releases` lists each release with all its assets: a hub release has
+# some 70 files (hub 0.7.0: 240 KB of JSON), so 30 of them passed 1 MiB with
+# hub 0.7.0 and the check failed. Ten reach the newest final release past a
+# few pre-releases; the limit leaves room for releases with more boards.
+RELEASES_PER_PAGE = 10
+RELEASES_MAX = 16 * 1024 * 1024
 FETCH_TIMEOUT = aiohttp.ClientTimeout(total=300)
 CHECK_FIRST = 90.0
 CHECK_INTERVAL = timedelta(hours=12)
@@ -454,8 +464,8 @@ class Releases:
             and time.monotonic() - self._latest[0] < RELEASES_TTL
         ):
             return self._latest[1]
-        url = f"{GITHUB_API}/repos/{self.repository}/releases?per_page=30"
-        raw = await download(self.session, url, MANIFEST_MAX, API_HEADERS)
+        url = f"{GITHUB_API}/repos/{self.repository}/releases?per_page={RELEASES_PER_PAGE}"
+        raw = await download(self.session, url, RELEASES_MAX, API_HEADERS)
         try:
             items = json.loads(raw)
         except ValueError as err:
@@ -985,6 +995,7 @@ UPDATER_FILES = (
     ("hmg01-plus", "lite", "esp32", "0x10000"),
     ("zbbridge-pro", "zbbp", "esp32", "0x10000"),
     ("avatto-gw90", "gw90", "esp32", "0x10000"),
+    ("eachen-zb-gw03", "gw03", "esp32", "0x10000"),
     ("sonoff-zbbridge-pr2", "pr2", "esp32s3", "0x10000"),
 )
 
@@ -1025,6 +1036,51 @@ def updater_issue(hass: HomeAssistant, hub: ZigbeeRsHub, status: dict[str, Any])
     )
 
 
+def board_issue_id(hub: ZigbeeRsHub) -> str:
+    """The repair issue of a hub the newest release has no image for."""
+    return f"hub_board_unknown_{hub.entry.entry_id}"
+
+
+@callback
+def board_issue(
+    hass: HomeAssistant,
+    hub: ZigbeeRsHub,
+    rel: Release | None,
+    board: str | None,
+    family: str | None,
+    manifest: dict[str, Any] | None,
+) -> None:
+    """A repair issue while the newest release has no single image for the hub (`rel`).
+
+    `rel` `None`: it has one (or it was not offered for another reason): no issue.
+    """
+    issue_id = board_issue_id(hub)
+    if rel is None:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return
+    boards = sorted(
+        str(b.get("id"))
+        for b in (manifest or {}).get("boards") or []
+        if isinstance(b, dict) and isinstance((b.get("files") or {}).get("app"), dict)
+    )
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="hub_board_unknown",
+        translation_placeholders={
+            "hub": hub.entry.title,
+            "board": board or "none",
+            "image": family or "unknown",
+            "tag": rel.tag,
+            "boards": ", ".join(boards) or "none",
+        },
+        learn_more_url=rel.url or None,
+    )
+
+
 # Entities.
 
 
@@ -1045,6 +1101,8 @@ class _FirmwareEntity(UpdateEntity):
         self._attr_device_info = hub_device_info(hub)
         self._release: Release | None = None
         self._note: str | None = None
+        self._logged_note: str | None = None
+        self._checked = False
         self._signature: Signature | None = None
         self._apply()
 
@@ -1092,12 +1150,31 @@ class _FirmwareEntity(UpdateEntity):
         try:
             await self._refresh(force)
         except HomeAssistantError as err:
-            _LOGGER.debug("Firmware check for %s: %s", self.hub.url, err)
             self._note = f"Update check failed: {err}"
+            # Once per distinct failure: it shows in `update_check`, not as an update.
+            log = _LOGGER.debug if self._note == self._logged_note else _LOGGER.warning
+            log("Firmware check for %s (%s): %s", self.hub.url, self._attr_translation_key, err)
+            self._logged_note = self._note
+        else:
+            self._logged_note = None
+        self._checked = True
         self._apply()
 
     async def _refresh(self, force: bool) -> None:
         raise NotImplementedError
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """The last check's outcome (`update_check`).
+
+        `ok` when it ran (whether a release is offered or none is newer), otherwise why nothing
+        is offered; `None` before the first check. An entity offering nothing stays off:
+        Settings > Updates lists only entities with an update, this one stays on the hub's
+        device page.
+        """
+        if not self._checked:
+            return {"update_check": None}
+        return {"update_check": self._note or "ok"}
 
     async def async_release_notes(self) -> str | None:
         """The GitHub release's notes."""
@@ -1160,9 +1237,30 @@ class HubFirmwareUpdate(_FirmwareEntity):
         self._image: dict[str, Any] | None = None
         self._board_id: str | None = None
         self._status: dict[str, Any] = {}
+        self._family: str | None = None
         super().__init__(
             hub, "hub_firmware", releases_for(hub.hass, HUB_REPOSITORY, HUB_TAG_PREFIX)
         )
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """`update_check`, and the facts the release's image is picked by.
+
+        `board` (`firmware/status`), `image` (the running image's family), `release_board`
+        (the release's entry of this hub, `None` when it has none) and `install_method`
+        (`safeboot`: through the updater; `slots`: A/B upload).
+        """
+        board = self._status.get("board")
+        return super().extra_state_attributes | {
+            "board": board if isinstance(board, str) and board else None,
+            "image": self._family,
+            "release_board": self._board_id if self._image is not None else None,
+            "install_method": (
+                ("safeboot" if self._status.get("method") == "safeboot" else "slots")
+                if self._status
+                else None
+            ),
+        }
 
     def _apply(self) -> None:
         installed = hub_version(self.hub.info.get("name"))
@@ -1188,30 +1286,47 @@ class HubFirmwareUpdate(_FirmwareEntity):
         rel = await self.releases.latest(force)
         self._release = rel
         self._image = None
-        system = await self.hub.async_request("hub/system")
+        # hub/system carries firmware/status (and the PSRAM variant); a hub that
+        # cannot answer it still answers firmware/status.
+        try:
+            system = await self.hub.async_request("hub/system")
+        except HomeAssistantError as err:
+            _LOGGER.debug("hub/system of %s: %s", self.hub.url, err)
+            system = None
         system = system if isinstance(system, dict) else {}
         status = system.get("firmware")
         if not isinstance(status, dict):
             status = await self.hub.async_request("firmware/status")
         self._status = status if isinstance(status, dict) else {}
         updater_issue(self.hass, self.hub, self._status)
+        self._family = image_family(self._status.get("version") or system.get("version"))
         if rel is None:
             self._note = f"No {HUB_TAG_PREFIX}* release of {HUB_REPOSITORY}"
             return
         if not await self._check_signature(rel):
             return
-        family = image_family(self._status.get("version") or system.get("version"))
         build = system.get("build") if isinstance(system.get("build"), dict) else {}
+        # The release's board id of this image (`firmware/status` `board`, hub 0.5.0 and
+        # newer: the safeboot layouts' and the Dongle Max's); without it the image family,
+        # edition and PSRAM variant pick the entry.
+        board_id = self._status.get("board")
+        board_id = board_id if isinstance(board_id, str) and board_id else None
+        manifest = await self.releases.manifest(rel)
         board = pick_hub_board(
-            await self.releases.manifest(rel),
-            family,
+            manifest,
+            self._family,
             self.hub.info.get("edition") == "devtools",
             build.get("psram") or None,
-            self._status.get("board") if self._status.get("method") == "safeboot" else None,
+            board_id,
         )
         if board is None:
-            self._note = f"{rel.tag} has no single image for this hub ({family or 'unknown image'})"
+            self._note = (
+                f"{rel.tag} has no single image for this hub "
+                f"(board {board_id or 'not reported'}, image {self._family or 'unknown'})"
+            )
+            board_issue(self.hass, self.hub, rel, board_id, self._family, manifest)
             return
+        board_issue(self.hass, self.hub, None, None, None, None)
         installed = hub_version(self.hub.info.get("name"))
         if note := no_older(self.hub.url, rel, rel.version, installed):
             self._note = note
@@ -1448,12 +1563,17 @@ class NcpFirmwareUpdate(_FirmwareEntity):
 
 
 def firmware_entities(hub: ZigbeeRsHub, added: set[str]) -> list[UpdateEntity]:
-    """The firmware entities this hub supports (`maintenance` in hub/info), not in `added`."""
+    """The firmware entities this hub supports (`maintenance` in hub/info), not in `added`.
+
+    The hub's own also when it answered `firmware/status` while hub/info listed no
+    `maintenance` yet (`hub.firmware_api`: hub 0.6.0 lists none until its NCP session is up).
+    """
     maintenance = hub.info.get("maintenance")
     maintenance = maintenance if isinstance(maintenance, list) else []
     entities: list[UpdateEntity] = []
     for feature, cls in (("firmware", HubFirmwareUpdate), ("ncp_update", NcpFirmwareUpdate)):
-        if feature in maintenance and feature not in added:
+        listed = feature in maintenance or (feature == "firmware" and hub.firmware_api)
+        if listed and feature not in added:
             added.add(feature)
             entities.append(cls(hub))
     return entities

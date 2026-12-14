@@ -76,6 +76,9 @@ class FakeMaintenance:
         self.hub = hub
         # `hub/info` `maintenance`; None: not reported.
         self.maintenance: list[str] | None = None
+        # `firmware/*` answered while `maintenance` is not reported (hub 0.6.0 before its NCP
+        # session is up).
+        self.firmware_unlisted = False
         self.edition = "standard"
         # network/backup: the next result, or an error (code, message).
         self.backup = ocb()
@@ -301,7 +304,9 @@ class FakeMaintenance:
             await ok({"rebooting": True})
             self.reboots += 1
             asyncio.get_running_loop().call_later(0.05, self._rebooted)
-        elif kind.startswith("firmware/") and "firmware" in (self.maintenance or []):
+        elif kind.startswith("firmware/") and (
+            "firmware" in (self.maintenance or []) or self.firmware_unlisted
+        ):
             await self._firmware(kind, req, ok, err)
         elif kind.startswith("ncp/update/") and "ncp_update" in (self.maintenance or []):
             await self._ncp(kind, req, ok, err)

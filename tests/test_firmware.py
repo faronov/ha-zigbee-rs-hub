@@ -1132,6 +1132,7 @@ async def test_a_local_ncp_upload_stays_possible_without_a_statement(
         ("hmg01-plus-znp", "esp32", "0x10000", "lite"),
         ("zbbridge-pro", "esp32", "0x10000", "zbbp"),
         ("avatto-gw90", "esp32", "0x10000", "gw90"),
+        ("eachen-zb-gw03", "esp32", "0x10000", "gw03"),
         ("sonoff-zbbridge-pr2", "esp32s3", "0x10000", "pr2"),
     ],
 )
@@ -1184,4 +1185,191 @@ async def test_a_keyless_updater_raises_a_repair_issue(
     }
     await _check(hass, entity_id)
     assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+# The hub images of the published releases, as the hub firmware describes itself (zigbee-rs-hub
+# at hub-v0.6.0 and hub-v0.7.0): `firmware/status` `board` is the manifest's id of every
+# released image (firmware/hub `resources::board_id`, firmware/gateway `safeboot::board` and
+# `update::board`), `method` `safeboot` on the updater layouts and none on the Dongle Max's A/B
+# slots; the image family from `version` (`zrh-gw90-0.6.0`), hub/info `edition`, hub/system
+# `build.psram`.
+HUB_IMAGES: dict[str, tuple[str | None, str, str, str]] = {
+    "thread-br-s3-hub-8mb": ("safeboot", "tbr-hub", "standard", "quad"),
+    "thread-br-s3-hub-8mb-opi": ("safeboot", "tbr-hub", "standard", "octal"),
+    "thread-br-s3-hub-4mb": ("safeboot", "tbr-hub", "standard", "quad"),
+    "thread-br-s3-hub-4mb-opi": ("safeboot", "tbr-hub", "standard", "octal"),
+    "thread-br-s3-hub-8mb-devtools": ("safeboot", "tbr-hub", "devtools", "quad"),
+    "thread-br-s3-hub-8mb-devtools-opi": ("safeboot", "tbr-hub", "devtools", "octal"),
+    "sonoff-dongle-max": (None, "zrh-donglem", "standard", "quad"),
+    "sonoff-dongle-max-devtools": (None, "zrh-donglem", "devtools", "quad"),
+    "hmg01-plus": ("safeboot", "zrh-lite", "standard", "none"),
+    "hmg01-plus-znp": ("safeboot", "zrh-lite-znp", "standard", "none"),
+    "zbbridge-pro": ("safeboot", "zrh-zbbp", "standard", "quad"),
+    "avatto-gw90": ("safeboot", "zrh-gw90", "standard", "none"),
+    "eachen-zb-gw03": ("safeboot", "zrh-gw03", "standard", "none"),
+    "sonoff-zbbridge-pr2": ("safeboot", "zrh-pr2", "standard", "octal"),
+    "sonoff-zbbridge-pr2-matter": ("safeboot", "zrh-pr2-matter", "standard", "octal"),
+}
+FIXTURES = Path(__file__).parent / "fixtures"
+HUB_MANIFESTS = [
+    FIXTURES / "hub-v0.6.0-release-manifest.json",
+    FIXTURES / "hub-v0.7.0-release-manifest.json",
+]
+
+
+def lean_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
+    """The signed manifest as hub 0.7.1 slims it (zigbee-rs-hub tools/release-images.py
+    `lean_manifest`: the rest moves to `release-manifest-full.json`)."""
+    top = ("schema", "product", "name", "repository", "tag", "version", "prerelease")
+    board_keys = ("id", "product", "firmware", "edition", "chip_family", "chip", "flash_size")
+    board_keys += ("psram", "features", "app_version", "safeboot_version", "layout")
+    lean = {k: manifest[k] for k in top if k in manifest}
+    lean["boards"] = [
+        {k: b[k] for k in board_keys if k in b}
+        | {
+            "files": {
+                "app": {k: b["files"]["app"][k] for k in ("name", "size", "sha256", "offset")}
+            }
+        }
+        for b in manifest["boards"]
+    ]
+    return lean
+
+
+@pytest.mark.parametrize("lean", [False, True], ids=["published", "lean"])
+@pytest.mark.parametrize("path", HUB_MANIFESTS, ids=lambda p: p.name.split("-release")[0])
+def test_every_released_hub_finds_its_image(path: Path, lean: bool) -> None:
+    manifest = json.loads(path.read_text())
+    if lean:
+        manifest = lean_manifest(manifest)
+    assert {b["id"] for b in manifest["boards"]} <= set(HUB_IMAGES)
+    for b in manifest["boards"]:
+        _method, family, edition, psram = HUB_IMAGES[b["id"]]
+        devtools = edition == "devtools"
+        picked = firmware.pick_hub_board(manifest, family, devtools, psram, b["id"])
+        assert picked is not None, b["id"]
+        assert picked["id"] == b["id"]
+        assert picked["files"]["app"]["name"].startswith(f"{family}-{manifest['version']}-")
+        # A build that names no board (the GW90-TI's and ZB-GW03's before their release):
+        # the family, the edition and the PSRAM variant; the S3 images always name theirs.
+        if family != "tbr-hub":
+            assert firmware.pick_hub_board(manifest, family, devtools, psram)["id"] == b["id"]
+
+
+def test_the_published_hub_v070_manifest_verifies_with_the_shipped_keys() -> None:
+    data = HUB_MANIFESTS[1].read_bytes()
+    sig = json.loads((FIXTURES / "hub-v0.7.0-release-manifest.json.sig").read_text())
+    keys = [bytes.fromhex(k) for k in release_keys_module.RELEASE_KEYS]
+    assert firmware.verify_detached(data, sig, keys, "hub-v0.7.0") == "9f5af66f6b888699"
+
+
+def publish_real_hub(github: FakeGithub, path: Path, **extra: Any) -> dict[str, Any]:
+    """A release with a published manifest (its images not downloadable)."""
+    manifest = json.loads(path.read_text())
+    return github.add(
+        HUB_REPO,
+        manifest["tag"],
+        {"release-manifest.json": json.dumps(manifest).encode()},
+        **extra,
+    )
+
+
+def gateway_safeboot(fake_hub: FakeHub, board: str | None, image: str, version: str) -> None:
+    """The fake as a lite gateway on its safeboot table running `image`-`version`."""
+    fake_hub.maint.lite_safeboot(version)
+    fake_hub.maint.system["version"] = f"{image}-{version}"
+    fake_hub.maint.firmware |= {"board": board, "version": f"{image}-{version}"}
+
+
+async def test_a_large_release_list_is_read(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+) -> None:
+    # Hub 0.7.0 took GitHub's list of releases (their assets in full) past 1 MiB: the
+    # check failed for every hub. The newest release here alone lists 2 MB.
+    gateway_safeboot(fake_hub, "avatto-gw90", "zrh-gw90", "0.6.0")
+    publish_real_hub(github, HUB_MANIFESTS[0])
+    publish_real_hub(github, HUB_MANIFESTS[1], body="x" * (2 * 1024 * 1024))
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_ON, "0.7.0")
+    assert "zrh-gw90-0.7.0-app.bin" in st.attributes["release_summary"]
+    assert {k: st.attributes[k] for k in ("update_check", "board", "release_board")} == {
+        "update_check": "ok",
+        "board": "avatto-gw90",
+        "release_board": "avatto-gw90",
+    }
+    assert st.attributes["install_method"] == "safeboot"
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_a_board_the_release_lacks_raises_a_repair_issue(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+) -> None:
+    # hub-v0.6.0 has no image of the ZB-GW03: nothing is offered, and the issue and the
+    # entity's attributes say why.
+    gateway_safeboot(fake_hub, "eachen-zb-gw03", "zrh-gw03", "0.5.9")
+    publish_real_hub(github, HUB_MANIFESTS[0])
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    assert hass.states.get(entity_id).attributes["update_check"] is None
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_OFF, "0.5.9")
+    assert st.attributes["release_board"] is None
+    assert "hub-v0.6.0 has no single image" in st.attributes["update_check"]
+    assert "eachen-zb-gw03" in st.attributes["update_check"]
+    issue_id = f"hub_board_unknown_{config_entry.entry_id}"
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+    assert issue is not None
+    assert issue.translation_key == "hub_board_unknown"
+    assert {k: issue.translation_placeholders[k] for k in ("board", "image", "tag")} == {
+        "board": "eachen-zb-gw03",
+        "image": "zrh-gw03",
+        "tag": "hub-v0.6.0",
+    }
+    assert "zbbridge-pro" in issue.translation_placeholders["boards"]
+    # The next release has it: offered, the issue gone.
+    publish_real_hub(github, HUB_MANIFESTS[1])
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_ON, "0.7.0")
+    assert st.attributes["release_board"] == "eachen-zb-gw03"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_a_hub_listing_no_maintenance_yet_gets_its_firmware_entity(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+) -> None:
+    # Hub 0.6.0 lists `maintenance` only once its NCP session is up, and answers neither
+    # hub/system's firmware here; its `firmware/*` answers from the start.
+    gateway_safeboot(fake_hub, "zbbridge-pro", "zrh-zbbp", "0.6.0")
+    fake_hub.maint.system["build"]["psram"] = "quad"
+    fake_hub.maint.maintenance = None
+    fake_hub.maint.firmware_unlisted = True
+    publish_real_hub(github, HUB_MANIFESTS[1])
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    assert entity_id is not None
+    assert _entity(hass, config_entry, "ncp_firmware") is None
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_ON, "0.7.0")
+    assert st.attributes["release_board"] == "zbbridge-pro"
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_maintenance_announced_later_adds_the_firmware_entities(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+) -> None:
+    # A hub without `maintenance` nor `firmware/*` at the connection; its NCP session comes
+    # up and `hub_updated` (topic `network`) lists the features.
+    await _setup(hass, config_entry)
+    assert _entity(hass, config_entry, "hub_firmware") is None
+    fake_hub.maint.dongle("0.6.0")
+    await fake_hub.push(
+        "network", {"topic": "hub_updated", "maintenance": fake_hub.maint.maintenance}
+    )
+    await wait_for(hass, lambda: _entity(hass, config_entry, "ncp_firmware") is not None)
+    assert _entity(hass, config_entry, "hub_firmware") is not None
+    assert config_entry.runtime_data.info["maintenance"] == fake_hub.maint.maintenance
     await hass.config_entries.async_unload(config_entry.entry_id)

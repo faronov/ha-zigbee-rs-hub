@@ -166,6 +166,26 @@ has, and the integration maps them 1:1 onto HA platforms.
   Ethernet or Wi-Fi). Hubs without the API get no entity: the S3 with the
   tables of 0.4.x (install 0.5.0 with the web flasher once), a lite hub on
   0.5.0's interim table.
+  Every board of a release updates the same way, by the release entry its
+  `firmware/status` `board` names (hub 0.7.0 also: SONOFF Zigbee Bridge
+  Pro `zbbridge-pro`, AVATTO GW90-TI `avatto-gw90`, eWeLink ZB-GW03
+  `eachen-zb-gw03`, SONOFF ZBBridge-PR2 `sonoff-zbbridge-pr2` and
+  `sonoff-zbbridge-pr2-matter`, the Dongle Max `sonoff-dongle-max`); a hub
+  0.6.0 lists no `maintenance` until its NCP session is up, so the entity
+  comes when the hub answers `firmware/status` or announces the list
+  (`hub_updated`).
+  **Where to find it**: Home Assistant lists an update entity in
+  *Settings › Updates* only while it offers an update. Otherwise it is on
+  the hub's device page (*Settings › Devices & services › zigbee-rs hub*,
+  the hub's device, section *Configuration*: **Hub firmware**) and shows
+  *Up-to-date*, also when the check found nothing it may offer. Its
+  attribute `update_check` tells what the last check found: `ok`, or why
+  nothing is offered (the check failed, the release is not signed or is
+  older than the hub's firmware, the release has no image for this hub);
+  `board`, `image`, `release_board` and `install_method` show what the
+  image is picked by. A release with no image for the hub raises a repair
+  issue (*release … has no image for this hub*) naming the board the hub
+  reports and the release's boards.
 - **Release signatures** (both firmware entities; zigbee-rs-hub
   [docs/release-signing.md](https://github.com/faronov/zigbee-rs-hub/blob/main/docs/release-signing.md)):
   the release's `release-manifest.json.sig` is checked with the Ed25519
@@ -554,6 +574,7 @@ What needs which hub firmware:
 | Hub firmware `update` entity (SONOFF Dongle Max) | 0.3.0 |
 | Hub firmware `update` entity (Thread BR S3, safeboot layout), Radio firmware for its H2 | 0.5.0 |
 | Hub firmware `update` entity (lite edition, HMG-01 Plus, safeboot table) | 0.6.0 (the lite images' updater; the integration needs no change) |
+| Hub firmware `update` entity (SONOFF Zigbee Bridge Pro, AVATTO GW90-TI, eWeLink ZB-GW03, SONOFF ZBBridge-PR2) | 0.6.0 (Zigbee Bridge Pro), 0.7.0 (the others' first releases); a hub 0.6.0 before its NCP session is up: by its answer to `firmware/status` |
 | Radio firmware `update` entity, `ncp_update` (SONOFF Dongle Max) | 0.4.2 |
 | Device pictures (option; `definition_model` in the device record) | 0.1.8 |
 | Removal that waits for the device (pending and failed removal repair issues with Force remove, `remove_device` `cancel`) | 0.4.4 (API 1.6); before, Delete device and `remove_device` (`force`) remove at once |

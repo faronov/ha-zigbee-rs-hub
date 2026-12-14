@@ -130,6 +130,9 @@ class ZigbeeRsHub:
         self.client: HubClient | None = None
         self.connected = False
         self.info: dict[str, Any] = {}
+        # `firmware/status` answered while hub/info listed no `maintenance` (hub 0.6.0
+        # before its NCP session is up): the hub firmware entity needs no wait for it.
+        self.firmware_api = False
         self.devices: dict[str, dict[str, Any]] = {}
         self.entities: dict[str, dict[str, Any]] = {}
         self.states: dict[str, dict[str, Any]] = {}
@@ -283,6 +286,7 @@ class ZigbeeRsHub:
             await self.settings.async_connected(client)
             await self.topology.async_connected(client)
             await self.net_health.async_connected(client)
+            await self._probe_firmware(client)
             # The steps after the snapshot take a failed request in their
             # stride, and `_on_closed` leaves a close while connecting to us:
             # a connection lost meanwhile must not end up `connected`.
@@ -410,6 +414,11 @@ class ZigbeeRsHub:
             self.net_health.on_event(event)
         elif topic == "network_state":
             self.network["state"] = event.get("state")
+            self._notify_hub()
+        elif topic == "hub_updated":
+            # hub/info fields that changed (API 1.4), e.g. `maintenance` once the
+            # NCP session is up: the entities that need them are added.
+            self.info.update({k: v for k, v in event.items() if k != "topic"})
             self._notify_hub()
         elif topic == "network_updated":
             # Channel, TX power, a restore: network/info has the new facts.
@@ -752,6 +761,11 @@ class ZigbeeRsHub:
             cb()
 
     @callback
+    def notify_hub(self) -> None:
+        """The hub listeners run: hub/info changed (its `maintenance`)."""
+        self._notify_hub()
+
+    @callback
     def _notify_all(self) -> None:
         for uid in list(self._listeners):
             self._notify(uid)
@@ -891,6 +905,22 @@ class ZigbeeRsHub:
             self._set_permit_join(duration)
             self._notify_hub()
         await self.async_refresh_network()
+
+    async def _probe_firmware(self, client: HubClient) -> None:
+        """`firmware_api`: a hub without `maintenance` in hub/info answers `firmware/status`.
+
+        Hub 0.6.0 lists its maintenance features (`firmware` among them) only once its NCP
+        session is up, but serves `firmware/*` from the start (when it has an updater).
+        """
+        self.firmware_api = False
+        if isinstance(self.info.get("maintenance"), list):
+            return
+        try:
+            status = await client.request("firmware/status")
+        except HubError as err:
+            _LOGGER.debug("firmware/status of %s: %s", self.url, err)
+            return
+        self.firmware_api = isinstance(status, dict)
 
     async def async_refresh_network(self) -> None:
         """Reconcile the network facts with network/info (API 1.1)."""

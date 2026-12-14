@@ -111,6 +111,9 @@ class HubSettings:
             )
 
     async def _await_maintenance(self, client: HubClient) -> None:
+        # The list the settings were loaded for (a `hub_updated` event may have put the
+        # new one in hub.info already).
+        loaded = self.hub.info.get("maintenance")
         for _ in range(MAINTENANCE_WAIT):
             await asyncio.sleep(1)
             if client.closed.is_set() or client is not self.hub.client:
@@ -121,9 +124,11 @@ class HubSettings:
                 return
             if not isinstance(info, dict) or not isinstance(info.get("maintenance"), list):
                 continue
-            if info["maintenance"] != self.hub.info.get("maintenance"):
-                self.hub.info["maintenance"] = info["maintenance"]
+            if info["maintenance"] != loaded:
+                loaded = info["maintenance"]
+                self.hub.info["maintenance"] = loaded
                 await self._load(client)
+                self.hub.notify_hub()
             if ncp_features_listed(info):
                 await self.hub.topology.async_connected(client)
                 await self.hub.net_health.async_connected(client)

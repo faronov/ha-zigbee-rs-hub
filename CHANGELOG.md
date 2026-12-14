@@ -10,6 +10,36 @@ the hub firmware each version needs.
 
 ## Unreleased
 
+- **The hub firmware update is offered again (hub 0.7.0).** GitHub's list
+  of releases carries every release's assets; with hub 0.7.0 the list of
+  zigbee-rs-hub's last 30 releases passed 1 MiB, the integration's limit
+  for it, so every update check of the **Hub firmware** entity failed and
+  the entity showed the installed version as the newest: no hub saw
+  0.7.0 in *Settings › Updates* (the radio's release list, at 1.0 MB, was
+  next). The check now asks for the last 10 releases and reads up to
+  16 MiB. Every board of hub 0.6.0 and 0.7.0 finds its image (tests with
+  the published manifests and with the slimmer signed manifest planned
+  for 0.7.1).
+- **Why nothing is offered, visible.** The firmware entities have the
+  attribute `update_check` (`ok`, or why the last check offered nothing:
+  it failed, an unsigned or older release, no image for the hub), and the
+  hub's adds `board`, `image`, `release_board` and `install_method`. A
+  failed check is logged as a warning (once per distinct failure). A
+  release with no image for the board the hub reports raises a repair
+  issue naming the board and the release's boards. The README says where
+  an entity without an update is (the hub's device page, not *Settings ›
+  Updates*).
+- **The board decides for every hub that names one**: `firmware/status`
+  `board` picks the release entry also on the Dongle Max's A/B slots
+  (before, only on the safeboot layout).
+- **Hub 0.6.0 gets its Hub firmware entity before its NCP is up.** It
+  lists no `maintenance` in `hub/info` until the NCP session is up, but
+  answers `firmware/status`: the entity is created from that answer, and
+  a `hub_updated` event's `maintenance` (API 1.4) adds the entities it
+  lists. The update check no longer fails on a hub that cannot answer
+  `hub/system` (`firmware/status` instead).
+- The keyless-updater repair names the eWeLink ZB-GW03's updater file
+  (`zrh-safeboot-VERSION-gw03.bin`).
 - **A connection lost while connecting is connected again.** When the hub
   closed the connection after the snapshot, while the integration still
   read the automations, the settings, the network map or the network
