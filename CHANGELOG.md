@@ -10,6 +10,14 @@ the hub firmware each version needs.
 
 ## Unreleased
 
+## 0.12.1 (2026-12-15)
+
+For hub 0.7.1 (API 1.12, unchanged) and any signed hub release from 0.7.0
+on: the **Hub firmware** entity offers the update again, and it reads
+hub 0.7.1's small signed manifest (`release-manifest.json`, which names
+`release-manifest-full.json`; the integration needs only the fields it
+keeps). No new hub requests.
+
 - **The hub firmware update is offered again (hub 0.7.0).** GitHub's list
   of releases carries every release's assets; with hub 0.7.0 the list of
   zigbee-rs-hub's last 30 releases passed 1 MiB, the integration's limit
