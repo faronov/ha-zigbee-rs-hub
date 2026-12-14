@@ -659,6 +659,7 @@ class FakeGithub:
         """Listen."""
         app = web.Application()
         app.router.add_get("/repos/{owner}/{repo}/releases", self._list)
+        app.router.add_get("/repos/{owner}/{repo}/releases/latest", self._latest)
         app.router.add_get("/download/{tag}/{name}", self._asset)
         self._runner = web.AppRunner(app)
         await self._runner.setup()
@@ -677,8 +678,22 @@ class FakeGithub:
     async def _list(self, request: web.Request) -> web.Response:
         repo = f"{request.match_info['owner']}/{request.match_info['repo']}"
         self.requests.append(f"list {repo}")
-        items = [{k: v for k, v in r.items() if k != "_files"} for r in self.releases.get(repo, [])]
+        per_page = int(request.query.get("per_page", 30))
+        items = [
+            {k: v for k, v in r.items() if k != "_files"}
+            for r in self.releases.get(repo, [])[:per_page]
+        ]
         return web.Response(text=json.dumps(items), content_type="application/json")
+
+    async def _latest(self, request: web.Request) -> web.Response:
+        # GitHub's latest release: the newest that is neither a draft nor a pre-release.
+        repo = f"{request.match_info['owner']}/{request.match_info['repo']}"
+        self.requests.append(f"latest {repo}")
+        for r in self.releases.get(repo, []):
+            if not r.get("draft") and not r.get("prerelease"):
+                rel = {k: v for k, v in r.items() if k != "_files"}
+                return web.Response(text=json.dumps(rel), content_type="application/json")
+        raise web.HTTPNotFound
 
     async def _asset(self, request: web.Request) -> web.Response:
         tag, name = request.match_info["tag"], request.match_info["name"]

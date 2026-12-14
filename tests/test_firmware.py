@@ -1305,7 +1305,11 @@ async def test_a_large_release_list_is_read(
 
 
 async def test_a_board_the_release_lacks_raises_a_repair_issue(
-    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    github: FakeGithub,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # hub-v0.6.0 has no image of the ZB-GW03: nothing is offered, and the issue and the
     # entity's attributes say why.
@@ -1329,6 +1333,20 @@ async def test_a_board_the_release_lacks_raises_a_repair_issue(
         "tag": "hub-v0.6.0",
     }
     assert "zbbridge-pro" in issue.translation_placeholders["boards"]
+    # A check that fails, or finds no release, leaves no issue behind (a later check
+    # raises it again with the release it found).
+    monkeypatch.setattr(firmware, "GITHUB_API", "http://127.0.0.1:1")
+    st = await _check(hass, entity_id)
+    assert st.attributes["update_check"].startswith("Update check failed")
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    monkeypatch.setattr(firmware, "GITHUB_API", github.base_url)
+    await _check(hass, entity_id)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
+    published = github.releases.pop(HUB_REPO)
+    st = await _check(hass, entity_id)
+    assert st.attributes["update_check"] == f"No hub-v* release of {HUB_REPO}"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    github.releases[HUB_REPO] = published
     # The next release has it: offered, the issue gone.
     publish_real_hub(github, HUB_MANIFESTS[1])
     st = await _check(hass, entity_id)
@@ -1372,4 +1390,39 @@ async def test_maintenance_announced_later_adds_the_firmware_entities(
     await wait_for(hass, lambda: _entity(hass, config_entry, "ncp_firmware") is not None)
     assert _entity(hass, config_entry, "hub_firmware") is not None
     assert config_entry.runtime_data.info["maintenance"] == fake_hub.maint.maintenance
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_an_older_release_without_the_hubs_board_raises_no_issue(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+) -> None:
+    # A ZB-GW03 already on 0.7.0: hub-v0.6.0 (without its image) is older, not missing.
+    gateway_safeboot(fake_hub, "eachen-zb-gw03", "zrh-gw03", "0.7.0")
+    publish_real_hub(github, HUB_MANIFESTS[0])
+    await _setup(hass, config_entry)
+    st = await _check(hass, _entity(hass, config_entry, "hub_firmware"))
+    assert st.state == STATE_OFF
+    assert "older than the installed 0.7.0" in st.attributes["update_check"]
+    issue_id = f"hub_board_unknown_{config_entry.entry_id}"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_pre_releases_filling_the_page_fall_back_to_the_latest_release(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+) -> None:
+    gateway_safeboot(fake_hub, "avatto-gw90", "zrh-gw90", "0.6.0")
+    publish_real_hub(github, HUB_MANIFESTS[1])
+    for n in range(firmware.RELEASES_PER_PAGE):
+        github.add(HUB_REPO, f"hub-v0.8.0-rc.{n}", {}, prerelease=True)
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_ON, "0.7.0")
+    assert f"latest {HUB_REPO}" in github.requests
+    # GitHub's latest release of another product: none of the hub's.
+    github.add(HUB_REPO, "definitions-v9.0", {})
+    st = await _check(hass, entity_id)
+    assert st.state == STATE_OFF
+    assert st.attributes["update_check"] == f"No hub-v* release of {HUB_REPO}"
     await hass.config_entries.async_unload(config_entry.entry_id)

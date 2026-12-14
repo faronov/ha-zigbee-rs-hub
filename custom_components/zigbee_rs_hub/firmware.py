@@ -127,11 +127,12 @@ API_HEADERS = {
 }
 RELEASES_TTL = 6 * 3600.0
 # `GET /releases` lists each release with all its assets: a hub release has
-# some 70 files (hub 0.7.0: 240 KB of JSON), so 30 of them passed 1 MiB with
-# hub 0.7.0 and the check failed. Ten reach the newest final release past a
-# few pre-releases; the limit leaves room for releases with more boards.
+# some 70 files (hub 0.7.0: 240 KB of JSON). The 1 MiB limit the list was read
+# with failed every check once hub 0.7.0 was out (30 releases: 1.28 MB); its
+# own limit is the fix. Ten releases (1.22 MB in December 2026) still reach
+# the newest final one past a few pre-releases, else `GET /releases/latest`.
 RELEASES_PER_PAGE = 10
-RELEASES_MAX = 16 * 1024 * 1024
+RELEASES_MAX = 4 * 1024 * 1024
 FETCH_TIMEOUT = aiohttp.ClientTimeout(total=300)
 CHECK_FIRST = 90.0
 CHECK_INTERVAL = timedelta(hours=12)
@@ -430,6 +431,13 @@ async def download(
     session: aiohttp.ClientSession, url: str, size_max: int, headers: dict[str, str] | None = None
 ) -> bytes:
     """GET `url`, at most `size_max` bytes."""
+    return bytes(await _get(session, url, size_max, headers))
+
+
+async def _get(
+    session: aiohttp.ClientSession, url: str, size_max: int, headers: dict[str, str] | None = None
+) -> bytearray:
+    """GET `url`, at most `size_max` bytes (not copied: for JSON read at once)."""
     data = bytearray()
     try:
         async with session.get(url, timeout=FETCH_TIMEOUT, headers=headers) as resp:
@@ -442,7 +450,27 @@ async def download(
                     raise HomeAssistantError(f"{url}: more than {size_max} B")
     except (aiohttp.ClientError, TimeoutError) as err:
         raise HomeAssistantError(f"download of {url} failed: {err}") from err
-    return bytes(data)
+    return data
+
+
+async def _get_json(
+    session: aiohttp.ClientSession, url: str, size_max: int, missing: bool = False
+) -> Any:
+    """A GitHub API document, parsed in the executor (a releases list is over 1 MB).
+
+    `missing`: `None` when there is none (404).
+    """
+    try:
+        raw = await _get(session, url, size_max, API_HEADERS)
+    except HomeAssistantError as err:
+        cause = err.__cause__
+        if missing and isinstance(cause, aiohttp.ClientResponseError) and cause.status == 404:
+            return None
+        raise
+    try:
+        return await asyncio.get_running_loop().run_in_executor(None, json.loads, raw)
+    except ValueError as err:
+        raise HomeAssistantError(f"{url}: {err}") from err
 
 
 class Releases:
@@ -464,40 +492,47 @@ class Releases:
             and time.monotonic() - self._latest[0] < RELEASES_TTL
         ):
             return self._latest[1]
-        url = f"{GITHUB_API}/repos/{self.repository}/releases?per_page={RELEASES_PER_PAGE}"
-        raw = await download(self.session, url, RELEASES_MAX, API_HEADERS)
-        try:
-            items = json.loads(raw)
-        except ValueError as err:
-            raise HomeAssistantError(f"{url}: {err}") from err
+        base = f"{GITHUB_API}/repos/{self.repository}/releases"
+        items = await _get_json(self.session, f"{base}?per_page={RELEASES_PER_PAGE}", RELEASES_MAX)
         best: Release | None = None
         for r in items if isinstance(items, list) else []:
-            if not isinstance(r, dict) or r.get("draft") or r.get("prerelease"):
+            rel = self._final(r)
+            if rel is None:
                 continue
-            tag = r.get("tag_name")
-            if not isinstance(tag, str) or not tag.startswith(self.prefix):
-                continue
-            rel = Release(
-                tag=tag,
-                version=tag[len(self.prefix) :],
-                name=str(r.get("name") or tag),
-                notes=str(r.get("body") or ""),
-                url=str(r.get("html_url") or ""),
-                assets={
-                    a["name"]: a["browser_download_url"]
-                    for a in r.get("assets") or []
-                    if isinstance(a, dict)
-                    and isinstance(a.get("name"), str)
-                    and isinstance(a.get("browser_download_url"), str)
-                },
-            )
             try:
                 if best is None or AwesomeVersion(rel.version) > AwesomeVersion(best.version):
                     best = rel
             except AwesomeVersionException:
                 continue
+        if best is None:
+            # Pre-releases (or another prefix's releases) fill the page: GitHub's latest
+            # release, when it is one of this prefix.
+            latest = await _get_json(self.session, f"{base}/latest", RELEASES_MAX, missing=True)
+            best = self._final(latest)
         self._latest = (time.monotonic(), best)
         return best
+
+    def _final(self, r: Any) -> Release | None:
+        """A release of the API, unless a draft, a pre-release or another prefix's."""
+        if not isinstance(r, dict) or r.get("draft") or r.get("prerelease"):
+            return None
+        tag = r.get("tag_name")
+        if not isinstance(tag, str) or not tag.startswith(self.prefix):
+            return None
+        return Release(
+            tag=tag,
+            version=tag[len(self.prefix) :],
+            name=str(r.get("name") or tag),
+            notes=str(r.get("body") or ""),
+            url=str(r.get("html_url") or ""),
+            assets={
+                a["name"]: a["browser_download_url"]
+                for a in r.get("assets") or []
+                if isinstance(a, dict)
+                and isinstance(a.get("name"), str)
+                and isinstance(a.get("browser_download_url"), str)
+            },
+        )
 
     async def _asset(self, rel: Release, name: str, size_max: int = MANIFEST_MAX) -> bytes:
         url = rel.assets.get(name)
@@ -1238,6 +1273,7 @@ class HubFirmwareUpdate(_FirmwareEntity):
         self._board_id: str | None = None
         self._status: dict[str, Any] = {}
         self._family: str | None = None
+        self._missing: tuple[Release, str | None, str | None, dict[str, Any]] | None = None
         super().__init__(
             hub, "hub_firmware", releases_for(hub.hass, HUB_REPOSITORY, HUB_TAG_PREFIX)
         )
@@ -1282,6 +1318,15 @@ class HubFirmwareUpdate(_FirmwareEntity):
         self._attr_release_summary = summary
 
     async def _refresh(self, force: bool) -> None:
+        # The release with no image for this hub (`hub_board_unknown`), decided by every
+        # check: an older release, none, an unsigned one or a failed check raises none.
+        self._missing = None
+        try:
+            await self._check(force)
+        finally:
+            board_issue(self.hass, self.hub, *(self._missing or (None, None, None, None)))
+
+    async def _check(self, force: bool) -> None:
         self._note = None
         rel = await self.releases.latest(force)
         self._release = rel
@@ -1305,6 +1350,10 @@ class HubFirmwareUpdate(_FirmwareEntity):
             return
         if not await self._check_signature(rel):
             return
+        installed = hub_version(self.hub.info.get("name"))
+        if note := no_older(self.hub.url, rel, rel.version, installed):
+            self._note = note
+            return
         build = system.get("build") if isinstance(system.get("build"), dict) else {}
         # The release's board id of this image (`firmware/status` `board`, hub 0.5.0 and
         # newer: the safeboot layouts' and the Dongle Max's); without it the image family,
@@ -1324,12 +1373,7 @@ class HubFirmwareUpdate(_FirmwareEntity):
                 f"{rel.tag} has no single image for this hub "
                 f"(board {board_id or 'not reported'}, image {self._family or 'unknown'})"
             )
-            board_issue(self.hass, self.hub, rel, board_id, self._family, manifest)
-            return
-        board_issue(self.hass, self.hub, None, None, None, None)
-        installed = hub_version(self.hub.info.get("name"))
-        if note := no_older(self.hub.url, rel, rel.version, installed):
-            self._note = note
+            self._missing = (rel, board_id, self._family, manifest)
             return
         self._image = board["files"]["app"]
         self._board_id = board.get("id")

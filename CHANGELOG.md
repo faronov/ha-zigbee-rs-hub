@@ -16,10 +16,13 @@ the hub firmware each version needs.
   for it, so every update check of the **Hub firmware** entity failed and
   the entity showed the installed version as the newest: no hub saw
   0.7.0 in *Settings › Updates* (the radio's release list, at 1.0 MB, was
-  next). The check now asks for the last 10 releases and reads up to
-  16 MiB. Every board of hub 0.6.0 and 0.7.0 finds its image (tests with
-  the published manifests and with the slimmer signed manifest planned
-  for 0.7.1).
+  next). The list now has its own 4 MiB limit (the fix; the last 10
+  releases, 1.22 MB today, parsed outside the event loop), and when
+  pre-releases fill that page the check takes GitHub's latest release.
+  A release older than the installed firmware raises no repair issue,
+  and a failed check or no signed release clears it. Every board of hub
+  0.6.0 and 0.7.0 finds its image (tests with the published manifests
+  and with the slimmer signed manifest planned for 0.7.1).
 - **Why nothing is offered, visible.** The firmware entities have the
   attribute `update_check` (`ok`, or why the last check offered nothing:
   it failed, an unsigned or older release, no image for the hub), and the
