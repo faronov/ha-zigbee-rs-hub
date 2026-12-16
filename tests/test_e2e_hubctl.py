@@ -592,14 +592,23 @@ async def test_hubctl_definition_repairs(hass: HomeAssistant, tmp_path: Path) ->
         await hass.services.async_call(DOMAIN, "update_catalog", {}, blocking=True)
         await hass.async_block_till_done()
         assert issue("catalog_failed") is None
-        # The example definitions have the plug only: one issue lists the others.
+        # The example definitions have the plug only: one issue lists the
+        # others. From hub API 1.13 only those generic support does not
+        # cover: the simulated devices' clusters are all standard.
         generic = issue("no_definition")
-        assert generic is not None
-        assert generic.translation_placeholders["count"] == "3"
-        listed = generic.translation_placeholders["devices"]
-        for name in ("lumi.weather", "TRADFRI bulb E27 WS opal 980lm", "Remote Control N2"):
-            assert f"- {name} (" in listed, listed
-        assert "SP 120" not in listed
+        records = entry.runtime_data.devices
+        if any("support" in records[d] for d in (Z2M_SENSOR, Z2M_LIGHT, Z2M_REMOTE)):
+            assert {records[d]["support"] for d in (Z2M_SENSOR, Z2M_LIGHT, Z2M_REMOTE)} == {
+                "generic_complete"
+            }
+            assert generic is None
+        else:
+            assert generic is not None
+            assert generic.translation_placeholders["count"] == "3"
+            listed = generic.translation_placeholders["devices"]
+            for name in ("lumi.weather", "TRADFRI bulb E27 WS opal 980lm", "Remote Control N2"):
+                assert f"- {name} (" in listed, listed
+            assert "SP 120" not in listed
         missing = {e.data["device"] for e in events if e.data["type"] == "definition_missing"}
         assert missing == {Z2M_SENSOR, Z2M_LIGHT, Z2M_REMOTE}
 

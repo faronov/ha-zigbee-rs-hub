@@ -10,6 +10,17 @@ the hub firmware each version needs.
 
 ## Unreleased
 
+- **The repair issue of devices without a definition lists only those
+  that lack something** (hub API 1.13, the device record's `support`):
+  a device the hub's generic Zigbee support covers completely (a standard
+  ZCL sensor such as the zigbee-rs ESP32-C6 sensor) is no longer listed,
+  and each listed device says what generic support does not expose
+  (a manufacturer cluster or attribute, Tuya datapoints, a cluster
+  without entities, refused reporting, an unfinished interview), in
+  English and Russian. Hubs before API 1.13 keep the old list.
+- Repair issues name the hub by its name: the hub device's name as you
+  renamed it, else the config entry's title, and `zigbee-rs hub` instead
+  of the default title made from its IP address.
 - Tests: the integration is checked against the hub's WebSocket API
   schema and a recorded hub session, for hub 0.7.1 and the hub's main
   (`tests/test_api_compat.py`; README, *API compatibility*). The fake hub

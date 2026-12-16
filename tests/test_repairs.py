@@ -19,7 +19,7 @@ from custom_components.zigbee_rs_hub.const import DOMAIN, EVENT_HUB
 from homeassistant.components.repairs import repairs_flow_manager
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
@@ -161,7 +161,7 @@ async def test_missing_definitions(
     # Missing at set-up already: listed, no event (none at every HA start).
     generic = issue_id("no_definition", config_entry)
     assert issue(hass, generic).translation_placeholders == {
-        "hub": config_entry.title,
+        "hub": "zigbee-rs hub",
         "count": "1",
         "devices": "- Motion sensor (LUMI Motion sensor)",
     }
@@ -207,6 +207,62 @@ async def test_missing_definitions(
     await hass.async_block_till_done()
     assert issue(hass, generic) is None
     assert issue(hass, issue_id("definition_refused", config_entry, REMOTE_DEV)) is None
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_missing_definitions_by_support(
+    hass: HomeAssistant, fake_hub: SystemHub, config_entry: MockConfigEntry
+) -> None:
+    """Hub API 1.13: only devices generic support does not cover, with what it lacks.
+
+    The issue names the hub by its name, not by the address of its entry's
+    default title: the hub device's name as the user set it.
+    """
+    fake_hub.devices[SENSOR_DEV]["support"] = "generic_complete"
+    fake_hub.devices[LIGHT_DEV]["support"] = "generic_partial"
+    fake_hub.devices[LIGHT_DEV]["support_gaps"] = [
+        {"kind": "mfr_cluster", "endpoint": 1, "cluster": 0xFCC0},
+        {"kind": "mfr_attribute", "endpoint": 1, "cluster": 0, "attribute": 0xFF01},
+        {"kind": "reporting_refused", "cluster": 0x0402},
+        {"kind": "tuya_ef00", "endpoint": 1},
+        {"kind": "something_new"},
+    ]
+    fake_hub.catalog = FakeCatalog()
+    fake_hub.catalog.missing = [
+        {"device": SENSOR_DEV, "shards": []},
+        {"device": LIGHT_DEV, "shards": []},
+    ]
+    await setup(hass, config_entry)
+    generic = issue_id("no_definition", config_entry)
+    assert issue(hass, generic).translation_placeholders == {
+        "hub": "zigbee-rs hub",
+        "count": "1",
+        "devices": "- Dimmer (ACME Dimmer): manufacturer cluster 0xFCC0; "
+        "manufacturer attribute 0xFF01 of cluster 0x0000; no reporting of cluster 0x0402; "
+        "Tuya datapoints (cluster 0xEF00); something_new",
+    }
+
+    # The dimmer turns out complete: no device left to list.
+    rec = {**fake_hub.devices[LIGHT_DEV], "support": "generic_complete"}
+    del rec["support_gaps"]
+    await update_device(hass, fake_hub, config_entry, rec)
+    await hass.async_block_till_done()
+    assert issue(hass, generic) is None
+
+    # Partial again, on a hub its user renamed.
+    hub_device = config_entry.runtime_data._hub_device_id
+    dr.async_get(hass).async_update_device(hub_device, name_by_user="Attic hub")
+    await update_device(
+        hass,
+        fake_hub,
+        config_entry,
+        {**rec, "support": "generic_partial", "support_gaps": [{"kind": "interview_incomplete"}]},
+    )
+    await hass.async_block_till_done()
+    assert issue(hass, generic).translation_placeholders["hub"] == "Attic hub"
+    assert issue(hass, generic).translation_placeholders["devices"] == (
+        "- Dimmer (ACME Dimmer): interview not complete"
+    )
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 
@@ -263,7 +319,7 @@ async def test_interview_partial(
     partial = issue(hass, ident)
     assert partial is not None and partial.is_fixable
     assert partial.translation_placeholders == {
-        "hub": config_entry.title,
+        "hub": "zigbee-rs hub",
         "name": "Motion sensor",
         "hours": "0",
     }

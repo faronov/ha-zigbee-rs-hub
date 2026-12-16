@@ -46,6 +46,7 @@ from .const import (
     DEFAULT_PATH,
     DEFAULT_PORT,
     DOMAIN,
+    default_title,
 )
 from .hub import async_fetch_info
 
@@ -152,7 +153,7 @@ class ZigbeeRsHubConfigFlow(ConfigFlow, domain=DOMAIN):
                     updates={CONF_HOST: user_input[CONF_HOST], CONF_PORT: user_input[CONF_PORT]}
                 )
                 return self.async_create_entry(
-                    title=f"zigbee-rs hub ({user_input[CONF_HOST]})",
+                    title=default_title(user_input[CONF_HOST]),
                     data={**user_input, CONF_PATH: DEFAULT_PATH},
                     options={CONF_SYNC_TIME_ZONE: True},
                 )
