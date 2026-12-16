@@ -13,6 +13,12 @@ from aiohttp import WSMsgType, web
 from custom_components.zigbee_rs_hub.api import API_NETWORK, API_REMOVAL_WAIT, api_has
 
 from .fake_maintenance import FakeMaintenance
+from .hub_replay import FIXTURES, Schema
+
+# The hub's API schema (zigbee-rs-hub main, tests/fixtures/hub_api/main):
+# every request the integration sends to the fake, and every result of the
+# fake the schema describes, must follow it.
+SCHEMA = Schema(FIXTURES / "main" / "zrh-api-1.schema.json")
 
 TOKEN = "secret-token"
 COORDINATOR_IEEE = "00124b0001020304"
@@ -430,6 +436,9 @@ class FakeHub:
         self.time_names = True
         self.devices, self.entities, self.states = default_model()
         self.requests: list[dict[str, Any]] = []
+        # Requests and results that do not follow the hub's API schema (`stop`
+        # fails on them).
+        self.schema_problems: list[str] = []
         self.import_stage: dict[str, Any] = {}
         # `stored` of the next apply's result (a registry that is not writable).
         self.import_stored = True
@@ -470,11 +479,13 @@ class FakeHub:
         return web.Response(body=self.files[request.match_info["name"]])
 
     async def stop(self) -> None:
-        """Close all connections and stop listening."""
+        """Close all connections and stop listening; fails when the
+        integration sent a request the hub's API schema refuses."""
         await self.drop()
         if self._runner is not None:
             await self._runner.cleanup()
             self._runner = None
+        assert self.schema_problems == [], self.schema_problems
 
     async def drop(self) -> None:
         """Close all connections (the hub rebooted or Wi-Fi dropped)."""
@@ -684,6 +695,8 @@ class FakeHub:
         )
         msg = await ws.receive()
         auth = json.loads(msg.data) if msg.type == WSMsgType.TEXT else {}
+        if msg.type == WSMsgType.TEXT:
+            self.schema_problems += [f"auth: {e}" for e in SCHEMA.client_errors(auth)]
         if auth.get("token") != self.token:
             await ws.send_json({"type": "auth_invalid", "message": "unauthorized"})
             await ws.close()
@@ -706,6 +719,9 @@ class FakeHub:
                     continue
                 req = json.loads(msg.data)
                 self.requests.append(req)
+                self.schema_problems += [
+                    f"{req.get('type')}: {e}" for e in SCHEMA.client_errors(req)
+                ]
                 await self._answer(ws, subs, req)
         finally:
             if entry in self.sockets:
@@ -719,6 +735,10 @@ class FakeHub:
         kind = req.get("type")
 
         async def ok(result: Any = None) -> None:
+            if kind in SCHEMA.defs["results"]:
+                self.schema_problems += [
+                    f"the fake's {kind} result: {e}" for e in SCHEMA.errors(result, "results", kind)
+                ]
             await ws.send_json({"type": "result", "id": rid, "success": True, "result": result})
 
         async def err(code: str, message: str) -> None:
@@ -747,6 +767,7 @@ class FakeHub:
                 | {
                     "name": self.name,
                     "api_version": self.api_version,
+                    "advanced": False,
                     "features": ["expr-v1", "gp"],
                     "seq": self.seq,
                     "devices": len(self.devices),
@@ -811,7 +832,8 @@ class FakeHub:
                 self.time["tz"] = req["tz"]
                 self.time["tz_name"] = req.get("tz_name") or None
             await ok(
-                {k: v for k, v in self.time.items() if self.time_names or k != "tz_name"}
+                {"time_synced": True}
+                | {k: v for k, v in self.time.items() if self.time_names or k != "tz_name"}
                 | {"servers": ["pool.ntp.org"]}
             )
         elif kind.startswith("automations/") and self.automations is not None:

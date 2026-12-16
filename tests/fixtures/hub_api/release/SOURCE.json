@@ -1,0 +1,8 @@
+{
+  "ref": "hub-v0.7.1",
+  "sha": "af72a3829e1ea83081935cf08783a013c7975fa0",
+  "schema": "api/schema/released/hub-v0.7.1.schema.json",
+  "session": "api/golden/session.jsonl",
+  "from_ref": "7a32a172bd44cf7a86aa49cd66000cb4c594165e",
+  "from_sha": "7a32a172bd44cf7a86aa49cd66000cb4c594165e"
+}

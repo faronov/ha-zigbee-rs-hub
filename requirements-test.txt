@@ -1,2 +1,4 @@
 pytest-homeassistant-custom-component==0.13.375
 ruff==0.17.6
+# The hub API schema checks (tests/test_api_compat.py, tests/hub_replay.py).
+jsonschema==4.26.0
