@@ -225,7 +225,10 @@ async def test_missing_definitions_by_support(
         {"kind": "mfr_attribute", "endpoint": 1, "cluster": 0, "attribute": 0xFF01},
         {"kind": "reporting_refused", "cluster": 0x0402},
         {"kind": "tuya_ef00", "endpoint": 1},
+        # A kind this integration does not know, a field missing, not a gap.
         {"kind": "something_new"},
+        {"kind": "unmapped_cluster"},
+        "odd",
     ]
     fake_hub.catalog = FakeCatalog()
     fake_hub.catalog.missing = [
@@ -239,7 +242,7 @@ async def test_missing_definitions_by_support(
         "count": "1",
         "devices": "- Dimmer (ACME Dimmer): manufacturer cluster 0xFCC0; "
         "manufacturer attribute 0xFF01 of cluster 0x0000; no reporting of cluster 0x0402; "
-        "Tuya datapoints (cluster 0xEF00); something_new",
+        "Tuya datapoints (cluster 0xEF00); something_new; cluster ? not exposed; odd",
     }
 
     # The dimmer turns out complete: no device left to list.
