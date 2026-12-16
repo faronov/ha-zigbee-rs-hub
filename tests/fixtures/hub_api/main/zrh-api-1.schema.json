@@ -4168,7 +4168,11 @@
      "type": {
       "const": "automations/traces"
      },
-     "automation": {}
+     "automation": {},
+     "limit": {
+      "type": "integer",
+      "minimum": 0
+     }
     },
     "required": [
      "id",
@@ -4210,7 +4214,7 @@
     ]
    },
    "bindings/create": {
-    "description": "Binds a device's clusters to a target",
+    "description": "Binds a device's clusters to a target (`cluster`: one)",
     "type": "object",
     "properties": {
      "id": {
@@ -4219,6 +4223,10 @@
      },
      "type": {
       "const": "bindings/create"
+     },
+     "cluster": {
+      "type": "integer",
+      "minimum": 0
      },
      "clusters": {
       "type": "array",
@@ -4243,7 +4251,7 @@
     ]
    },
    "bindings/delete": {
-    "description": "Unbinds a device's clusters",
+    "description": "Unbinds a device's clusters (`cluster`: one)",
     "type": "object",
     "properties": {
      "id": {
@@ -4252,6 +4260,10 @@
      },
      "type": {
       "const": "bindings/delete"
+     },
+     "cluster": {
+      "type": "integer",
+      "minimum": 0
      },
      "clusters": {
       "type": "array",
@@ -4368,6 +4380,15 @@
      },
      "type": {
       "const": "catalog/config"
+     },
+     "auto_fetch": {
+      "type": "boolean"
+     },
+     "auto_update": {
+      "type": "boolean"
+     },
+     "base_url": {
+      "type": "string"
      }
     },
     "required": [
@@ -4419,6 +4440,9 @@
      },
      "type": {
       "const": "catalog/mode/set"
+     },
+     "mode": {
+      "type": "string"
      }
     },
     "required": [
@@ -6045,6 +6069,9 @@
      },
      "type": {
       "const": "hub/developer/set"
+     },
+     "enabled": {
+      "type": "boolean"
      }
     },
     "required": [
@@ -6117,6 +6144,10 @@
      },
      "type": {
       "const": "hub/logs"
+     },
+     "lines": {
+      "type": "integer",
+      "minimum": 0
      }
     },
     "required": [
@@ -6134,6 +6165,9 @@
      },
      "type": {
       "const": "hub/mode/set"
+     },
+     "mode": {
+      "type": "string"
      }
     },
     "required": [
@@ -6240,12 +6274,20 @@
      "type": {
       "const": "hub/time/set"
      },
-     "ntp": {},
+     "servers": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
      "tz": {
       "type": "string"
      },
      "tz_name": {
-      "type": "string"
+      "type": [
+       "string",
+       "null"
+      ]
      }
     },
     "required": [
@@ -6280,6 +6322,12 @@
      },
      "type": {
       "const": "hub/wifi/set"
+     },
+     "password": {
+      "type": "string"
+     },
+     "ssid": {
+      "type": "string"
      }
     },
     "required": [
@@ -6348,6 +6396,9 @@
      },
      "type": {
       "const": "matter/reset"
+     },
+     "confirm": {
+      "type": "boolean"
      }
     },
     "required": [
@@ -6501,6 +6552,9 @@
      "type": {
       "const": "ncp/update/begin"
      },
+     "crc32": {},
+     "online": {},
+     "part": {},
      "release": {},
      "sha256": {
       "type": "string"
@@ -6508,6 +6562,9 @@
      "size": {
       "type": "integer",
       "minimum": 0
+     },
+     "verify": {
+      "type": "boolean"
      }
     },
     "required": [
@@ -6567,6 +6624,15 @@
      },
      "type": {
       "const": "ncp/update/online"
+     },
+     "confirm": {
+      "type": "boolean"
+     },
+     "method": {
+      "type": "string"
+     },
+     "tag": {
+      "type": "string"
      }
     },
     "required": [
@@ -6602,6 +6668,9 @@
      },
      "type": {
       "const": "ncp/update/restore"
+     },
+     "confirm": {
+      "type": "boolean"
      }
     },
     "required": [
@@ -6626,6 +6695,12 @@
       "type": "boolean"
      },
      "foreign": {
+      "type": "boolean"
+     },
+     "method": {
+      "type": "string"
+     },
+     "reinstall": {
       "type": "boolean"
      },
      "restore": {}
@@ -6679,6 +6754,9 @@
      },
      "type": {
       "const": "network/adopt"
+     },
+     "confirm": {
+      "type": "string"
      }
     },
     "required": [
@@ -6790,6 +6868,15 @@
      },
      "type": {
       "const": "network/energy_scan"
+     },
+     "channels": {},
+     "duration_exp": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "passes": {
+      "type": "integer",
+      "minimum": 0
      }
     },
     "required": [
@@ -6850,6 +6937,9 @@
      "offset": {
       "type": "integer",
       "minimum": 0
+     },
+     "refresh": {
+      "type": "boolean"
      }
     },
     "required": [
@@ -6951,7 +7041,7 @@
     "x-provider": "engine"
    },
    "network/install_code/add": {
-    "description": "Adds an install code (API 1.10)",
+    "description": "Adds an install code (API 1.10; `ieee` or `device`, `code` or `key`)",
     "type": "object",
     "properties": {
      "id": {
@@ -6964,7 +7054,14 @@
      "code": {
       "type": "string"
      },
+     "device": {
+      "type": "string",
+      "description": "Device ID: `zb:<IEEE, 16 hex digits>`, `gp:<GPD source ID, 8 hex digits>` or `grp:<group, 4 hex digits>`"
+     },
      "ieee": {
+      "type": "string"
+     },
+     "key": {
       "type": "string"
      },
      "ttl_s": {
@@ -6995,7 +7092,7 @@
     ]
    },
    "network/install_code/remove": {
-    "description": "Removes an install code",
+    "description": "Removes an install code (`ieee` or `device`)",
     "type": "object",
     "properties": {
      "id": {
@@ -7004,6 +7101,10 @@
      },
      "type": {
       "const": "network/install_code/remove"
+     },
+     "device": {
+      "type": "string",
+      "description": "Device ID: `zb:<IEEE, 16 hex digits>`, `gp:<GPD source ID, 8 hex digits>` or `grp:<group, 4 hex digits>`"
      },
      "ieee": {
       "type": "string"
@@ -7036,7 +7137,7 @@
     ]
    },
    "network/job/result": {
-    "description": "A finished job's result",
+    "description": "A finished job's result (by `job`, or the last of a `kind`)",
     "type": "object",
     "properties": {
      "id": {
@@ -7049,6 +7150,9 @@
      "job": {
       "type": "integer",
       "minimum": 0
+     },
+     "kind": {
+      "type": "string"
      }
     },
     "required": [
@@ -7425,6 +7529,16 @@
      },
      "type": {
       "const": "ota/devices/policy"
+     },
+     "device": {
+      "type": "string",
+      "description": "Device ID: `zb:<IEEE, 16 hex digits>`, `gp:<GPD source ID, 8 hex digits>` or `grp:<group, 4 hex digits>`"
+     },
+     "policy": {
+      "type": [
+       "string",
+       "null"
+      ]
      }
     },
     "required": [
@@ -7792,6 +7906,9 @@
       "type": "integer",
       "minimum": 0
      },
+     "name": {
+      "type": "string"
+     },
      "scene": {
       "type": "integer",
       "minimum": 0
@@ -7865,7 +7982,8 @@
      },
      "confirm": {
       "type": "boolean"
-     }
+     },
+     "recover": {}
     },
     "required": [
      "id",
@@ -7970,6 +8088,27 @@
      },
      "type": {
       "const": "zcl/command"
+     },
+     "cluster": {},
+     "command": {},
+     "device": {
+      "type": "string",
+      "description": "Device ID: `zb:<IEEE, 16 hex digits>`, `gp:<GPD source ID, 8 hex digits>` or `grp:<group, 4 hex digits>`"
+     },
+     "disable_default_response": {
+      "type": "boolean"
+     },
+     "endpoint": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "global": {
+      "type": "boolean"
+     },
+     "manufacturer": {},
+     "payload": {},
+     "to_client": {
+      "type": "boolean"
      }
     },
     "required": [
@@ -7989,6 +8128,27 @@
      },
      "type": {
       "const": "zcl/configure_reporting"
+     },
+     "attribute": {},
+     "change": {},
+     "cluster": {},
+     "data_type": {},
+     "device": {
+      "type": "string",
+      "description": "Device ID: `zb:<IEEE, 16 hex digits>`, `gp:<GPD source ID, 8 hex digits>` or `grp:<group, 4 hex digits>`"
+     },
+     "endpoint": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "manufacturer": {},
+     "max": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "min": {
+      "type": "integer",
+      "minimum": 0
      }
     },
     "required": [
@@ -7999,7 +8159,7 @@
     "x-provider": "engine"
    },
    "zcl/discover": {
-    "description": "Discovers attributes (advanced images)",
+    "description": "Discovers attributes or commands (advanced images)",
     "type": "object",
     "properties": {
      "id": {
@@ -8008,6 +8168,20 @@
      },
      "type": {
       "const": "zcl/discover"
+     },
+     "cluster": {},
+     "device": {
+      "type": "string",
+      "description": "Device ID: `zb:<IEEE, 16 hex digits>`, `gp:<GPD source ID, 8 hex digits>` or `grp:<group, 4 hex digits>`"
+     },
+     "endpoint": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "manufacturer": {},
+     "start": {},
+     "what": {
+      "type": "string"
      }
     },
     "required": [
@@ -8027,7 +8201,18 @@
      },
      "type": {
       "const": "zcl/read"
-     }
+     },
+     "attributes": {},
+     "cluster": {},
+     "device": {
+      "type": "string",
+      "description": "Device ID: `zb:<IEEE, 16 hex digits>`, `gp:<GPD source ID, 8 hex digits>` or `grp:<group, 4 hex digits>`"
+     },
+     "endpoint": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "manufacturer": {}
     },
     "required": [
      "id",
@@ -8046,7 +8231,18 @@
      },
      "type": {
       "const": "zcl/read_reporting"
-     }
+     },
+     "attributes": {},
+     "cluster": {},
+     "device": {
+      "type": "string",
+      "description": "Device ID: `zb:<IEEE, 16 hex digits>`, `gp:<GPD source ID, 8 hex digits>` or `grp:<group, 4 hex digits>`"
+     },
+     "endpoint": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "manufacturer": {}
     },
     "required": [
      "id",
@@ -8065,7 +8261,20 @@
      },
      "type": {
       "const": "zcl/write"
-     }
+     },
+     "attribute": {},
+     "cluster": {},
+     "data_type": {},
+     "device": {
+      "type": "string",
+      "description": "Device ID: `zb:<IEEE, 16 hex digits>`, `gp:<GPD source ID, 8 hex digits>` or `grp:<group, 4 hex digits>`"
+     },
+     "endpoint": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "manufacturer": {},
+     "value": {}
     },
     "required": [
      "id",
