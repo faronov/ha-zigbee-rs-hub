@@ -10,6 +10,12 @@ the hub firmware each version needs.
 
 ## Unreleased
 
+- Tests: the integration is checked against the hub's WebSocket API
+  schema and a recorded hub session, for hub 0.7.1 and the hub's main
+  (`tests/test_api_compat.py`; README, *API compatibility*). The fake hub
+  also checks every request of every test against the schema. No change
+  to the integration.
+
 ## 0.12.1 (2026-12-15)
 
 For hub 0.7.1 (API 1.12, unchanged) and any signed hub release from 0.7.0

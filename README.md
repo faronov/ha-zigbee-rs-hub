@@ -761,6 +761,31 @@ end-to-end tests on the ZNP backend against the hub's current candidate
 hassfest and the HACS validation, and the documentation check
 (`tools/docs_i18n_check.py`).
 
+### API compatibility
+
+The hub publishes a machine-readable schema of its WebSocket API and a
+client session its tests record (zigbee-rs-hub
+[docs/api.md](https://github.com/faronov/zigbee-rs-hub/blob/main/docs/api.md)).
+`tests/fixtures/hub_api/` keeps copies of both, pinned to a hub commit
+(`SOURCE.json`): `release`, the hub release the integration supports, and
+`main`, the hub's main branch. `tests/test_api_compat.py` replays each
+session through the integration (`tests/hub_replay.py`: set up, the
+recorded device and its light, a command and its state event). Every
+frame the integration sends must follow that hub's schema, connecting may
+ask only for what the session recorded, and the session must validate
+against the schema with the reference JSON Schema validator. The fake hub
+checks every request of every test against `main`'s schema, and every
+result the schema describes; a test whose integration sends a request off
+the schema fails at its teardown. These tests need no Rust toolchain and
+take seconds. Update the copies after a hub change or release:
+
+```sh
+python3 tools/update_hub_fixtures.py --name main --ref main
+python3 tools/update_hub_fixtures.py --name release --ref hub-vX.Y.Z
+# a release made before the schema existed: its files from a later ref
+python3 tools/update_hub_fixtures.py --name release --ref hub-v0.7.1 --from-ref main
+```
+
 ### Translations
 
 The documentation is in English (`X.md`) and Russian (`X.ru.md`), the
