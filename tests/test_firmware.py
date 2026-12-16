@@ -1188,6 +1188,54 @@ async def test_a_keyless_updater_raises_a_repair_issue(
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 
+async def test_an_updater_being_installed_or_broken_is_no_keyless_repair(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+) -> None:
+    # A hub after 0.7.1 (API 1.13) installs its updater itself: while `factory` is written,
+    # its trust marker reads as nothing (`unknown`), which is no keyless updater.
+    fake_hub.maint.s3_safeboot("0.7.2")
+    publish_hub(github, "0.7.2")
+    fake_hub.maint.firmware["trust"] = {
+        "updater": "unknown",
+        "updater_keys": [],
+        "release_keys": ["bb"],
+    }
+    fake_hub.maint.firmware["updater"] = {"state": "installing", "message": None}
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    await _check(hass, entity_id)
+    keyless = f"updater_keyless_{config_entry.entry_id}"
+    broken = f"updater_broken_{config_entry.entry_id}"
+    reg = ir.async_get(hass)
+    assert reg.async_get_issue(DOMAIN, keyless) is None
+    assert reg.async_get_issue(DOMAIN, broken) is None
+    # Cut short: its own repair, pointing at the hub's Settings > Firmware.
+    fake_hub.maint.firmware["updater"] = {
+        "state": "broken",
+        "message": "the install of updater zrh-safeboot-0.2.2 did not finish",
+    }
+    await _check(hass, entity_id)
+    issue = reg.async_get_issue(DOMAIN, broken)
+    assert issue is not None and issue.translation_key == "updater_broken"
+    assert "did not finish" in issue.translation_placeholders["message"]
+    assert "safeboot.md" in issue.learn_more_url
+    assert reg.async_get_issue(DOMAIN, keyless) is None
+    # Installed again: keyed, no issue left.
+    fake_hub.maint.firmware["updater"] = {
+        "state": "ok",
+        "message": "updater zrh-safeboot-0.2.2 installed",
+    }
+    fake_hub.maint.firmware["trust"] = {
+        "updater": "keyed",
+        "updater_keys": ["bb"],
+        "release_keys": ["bb"],
+    }
+    await _check(hass, entity_id)
+    assert reg.async_get_issue(DOMAIN, broken) is None
+    assert reg.async_get_issue(DOMAIN, keyless) is None
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
 # The hub images of the published releases, as the hub firmware describes itself (zigbee-rs-hub
 # at hub-v0.6.0 and hub-v0.7.0): `firmware/status` `board` is the manifest's id of every
 # released image (firmware/hub `resources::board_id`, firmware/gateway `safeboot::board` and
