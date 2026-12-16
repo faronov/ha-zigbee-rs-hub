@@ -189,14 +189,14 @@ class ZigbeeRsHub:
         """The hub as people name it, in repair issues.
 
         Its device's name as the user set it, else the config entry's title,
-        unless that is the address a manual set-up put there (then
-        `zigbee-rs hub`).
+        unless that is the address a manual set-up put there, the current
+        or an earlier one (then `zigbee-rs hub`).
         """
         dev = self._hub_device_id and dr.async_get(self.hass).async_get(self._hub_device_id)
         if dev and dev.name_by_user:
             return dev.name_by_user
         title = self.entry.title
-        if not title or title == const.default_title(str(self.entry.data.get(CONF_HOST))):
+        if not title or const.is_default_title(title):
             return const.HUB_NAME
         return title
 

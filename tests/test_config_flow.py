@@ -113,6 +113,7 @@ async def test_user_flow_already_configured_updates_address(
 ) -> None:
     entry = MockConfigEntry(
         domain=DOMAIN,
+        title="zigbee-rs hub (10.0.0.9)",
         unique_id=COORDINATOR_IEEE,
         data={CONF_HOST: "10.0.0.9", CONF_PORT: 80, CONF_TOKEN: TOKEN, CONF_PATH: "/api"},
     )
@@ -126,6 +127,8 @@ async def test_user_flow_already_configured_updates_address(
     assert result["reason"] == "already_configured"
     assert entry.data[CONF_HOST] == "127.0.0.1"
     assert entry.data[CONF_PORT] == fake_hub.port
+    # The default title follows the address.
+    assert entry.title == "zigbee-rs hub (127.0.0.1)"
 
 
 def _addon(config: dict) -> HassioServiceInfo:
@@ -168,6 +171,7 @@ async def test_addon_discovery_updates_the_entry_or_aborts(
     hub refuses, an unreachable hub or a message without the token abort."""
     entry = MockConfigEntry(
         domain=DOMAIN,
+        title="Attic hub",
         unique_id=COORDINATOR_IEEE,
         data={CONF_HOST: "10.0.0.9", CONF_PORT: 80, CONF_TOKEN: "old", CONF_PATH: "/api"},
     )
@@ -177,6 +181,7 @@ async def test_addon_discovery_updates_the_entry_or_aborts(
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
     assert entry.data == {**config, CONF_PATH: "/api"}
+    assert entry.title == "Attic hub", "a title the user gave stays"
 
     for bad, reason in [
         ({**config, CONF_TOKEN: "wrong"}, "invalid_auth"),
@@ -318,6 +323,7 @@ async def test_reconfigure(
 ) -> None:
     other = FakeHub()
     await other.start()
+    hass.config_entries.async_update_entry(setup_entry, title="zigbee-rs hub (10.0.0.9)")
     try:
         result = await setup_entry.start_reconfigure_flow(hass)
         assert result["step_id"] == "reconfigure"
@@ -328,6 +334,8 @@ async def test_reconfigure(
         assert result["type"] is FlowResultType.ABORT
         assert result["reason"] == "reconfigure_successful"
         assert setup_entry.data[CONF_PORT] == other.port
+        # A default title follows the address (one of an earlier address).
+        assert setup_entry.title == "zigbee-rs hub (127.0.0.1)"
         await hass.async_block_till_done()
         assert other.connections == 2  # probe + set-up
     finally:

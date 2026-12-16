@@ -252,7 +252,15 @@ async def test_missing_definitions_by_support(
     await hass.async_block_till_done()
     assert issue(hass, generic) is None
 
-    # Partial again, on a hub its user renamed.
+    # Partial again, under the default title of an earlier address (set up
+    # by hand before the hub moved): still not an address in the issue.
+    hass.config_entries.async_update_entry(config_entry, title="zigbee-rs hub (10.0.0.9)")
+    rec = {**rec, "support": "generic_partial", "support_gaps": [{"kind": "tuya_ef00"}]}
+    await update_device(hass, fake_hub, config_entry, rec)
+    await hass.async_block_till_done()
+    assert issue(hass, generic).translation_placeholders["hub"] == "zigbee-rs hub"
+
+    # On a hub its user renamed.
     hub_device = config_entry.runtime_data._hub_device_id
     dr.async_get(hass).async_update_device(hub_device, name_by_user="Attic hub")
     await update_device(

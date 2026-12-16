@@ -484,7 +484,8 @@ has, and the integration maps them 1:1 onto HA platforms.
   the `permit_join` action's **Pair without storage** opens it anyway).
   The issues name the hub as its device is named in Home Assistant (once
   you rename it), else by the config entry's title; the default title
-  made from the hub's address reads `zigbee-rs hub`.
+  made from the hub's address (of any address it had) reads `zigbee-rs
+  hub`, and follows a new address set by reconfiguring or discovery.
 - **Device pictures** (option, off by default; *Configure* → *Device
   pictures*): a **Picture** `image` entity per Zigbee and
   Green Power device with Zigbee2MQTT's picture of its model, the one the

@@ -17,6 +17,11 @@ def default_title(host: str) -> str:
     return f"{HUB_NAME} ({host})"
 
 
+def is_default_title(title: str) -> bool:
+    """A title `default_title` made, of whatever address the hub had."""
+    return title.startswith(f"{HUB_NAME} (") and title.endswith(")")
+
+
 DEFAULT_PORT: Final = 80
 DEFAULT_PATH: Final = "/api"
 CONF_PATH: Final = "path"

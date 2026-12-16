@@ -20,7 +20,9 @@ the hub firmware each version needs.
   English and Russian. Hubs before API 1.13 keep the old list.
 - Repair issues name the hub by its name: the hub device's name as you
   renamed it, else the config entry's title, and `zigbee-rs hub` instead
-  of the default title made from its IP address.
+  of the default title made from its IP address (also one of an earlier
+  address); a default title follows a new address set by reconfiguring or
+  by discovery.
 - Tests: the integration is checked against the hub's WebSocket API
   schema and a recorded hub session, for hub 0.7.1 and the hub's main
   (`tests/test_api_compat.py`; README, *API compatibility*). The fake hub
