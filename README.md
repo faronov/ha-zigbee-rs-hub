@@ -522,12 +522,13 @@ has, and the integration maps them 1:1 onto HA platforms.
   the Linux hub or `hubctl serve`, reachable from Home Assistant over the
   network (Wi-Fi or Ethernet; console `wifi set <ssid> <password>`; see the
   hub's README for setting up its network).
-- The hub's API token: the hub console command `token` (the USB console). The
-  config flow asks for the token; it does not use the hub's link button
-  (`hub/link/start`, the hub's API 1.12).
-- The hub is added by address (no zeroconf discovery: the hub announces no
-  service of its own for Home Assistant to find). The hub of the zigbee-rs
-  hub add-on is discovered through the Supervisor instead (see
+- The hub's API token: the hub console command `token` (the USB console),
+  or, for a hub found on the network, the hub's link button
+  (`hub/link/start`, the hub's API 1.12: someone at the hub holds it).
+- Hubs that advertise their API by mDNS (`_zigbee-rs-hub._tcp`: the ESP hubs
+  since zigbee-rs-hub PR faronov/zigbee-rs-hub#352, not the ZB-GW03) are
+  discovered (zeroconf); others are added by address, as before. The hub of
+  the zigbee-rs hub add-on is discovered through the Supervisor (see
   [Installation](#installation)).
 
 ### Compatibility
@@ -622,6 +623,11 @@ list):
    (zigbee-rs-hub for Linux) announces itself instead: *Settings → Devices &
    services* lists it as discovered, and adding it needs a confirmation
    only (its address and token come from the add-on).
+   An ESP hub that advertises its API on the network (`_zigbee-rs-hub._tcp`)
+   is listed as discovered too: choose **Link with the hub's button** and
+   hold the hub's button (3–10 s, within a minute) for Home Assistant to get
+   the token, or **Enter the API token**. A discovered hub that is set up
+   already follows its new address when it moves (DHCP).
 
 HACS shows new releases of this repository as updates (*Settings →
 Updates*); install, then restart Home Assistant.
@@ -815,8 +821,9 @@ rules and the checks.
 
 ## Limitations
 
-- No zeroconf discovery until the hub advertises `_zigbee-rs-hub._tcp`
-  (the add-on's hub is discovered through the Supervisor).
+- No zeroconf discovery of hubs that do not advertise `_zigbee-rs-hub._tcp`
+  (older firmware, the ZB-GW03, the Linux hub without an Avahi service
+  file; the add-on's hub is discovered through the Supervisor).
 - No network map card: `scan_topology` returns the map as data.
 - Device records carry no logical type: until a network map lists a
   device, mains-powered devices count as routers.

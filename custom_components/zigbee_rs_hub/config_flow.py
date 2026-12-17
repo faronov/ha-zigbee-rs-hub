@@ -30,8 +30,18 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 from homeassistant.helpers.service_info.hassio import HassioServiceInfo
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
-from .api import CannotConnect, HubClient, HubError, InvalidAuth, UnsupportedApi, hub_url
+from .api import (
+    CannotConnect,
+    HubClient,
+    HubError,
+    InvalidAuth,
+    LinkError,
+    UnsupportedApi,
+    async_link,
+    hub_url,
+)
 from .const import (
     BACKUP_INTERVAL_DEFAULT,
     BACKUP_KEEP_DEFAULT,
@@ -58,6 +68,12 @@ _LOGGER = logging.getLogger(__name__)
 DISCOVERY_READY_WAIT = 25.0
 DISCOVERY_READY_POLL = 2.5
 
+# How long the link step waits for the hub to take its request before it
+# shows the button's prompt.
+LINK_START_WAIT = 10.0
+# The hub's codes of a link that gave no token, as the token step's errors.
+LINK_ERRORS = ("unsupported", "forbidden", "timeout", "busy", "conflict")
+
 
 def _schema(defaults: Mapping[str, Any], with_token: bool = True) -> vol.Schema:
     fields: dict[Any, Any] = {
@@ -72,15 +88,20 @@ def _schema(defaults: Mapping[str, Any], with_token: bool = True) -> vol.Schema:
 
 
 class ZigbeeRsHubConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Manual set-up, or the hub of a zigbee-rs hub add-on (Supervisor discovery).
+    """Manual set-up, the hub of a zigbee-rs hub add-on (Supervisor discovery), or a hub on the LAN (zeroconf).
 
-    The hubs do not advertise themselves over mDNS yet.
+    The ESP hubs advertise their API as `_zigbee-rs-hub._tcp` (TXT `id`:
+    the coordinator's IEEE address, the unique ID) once their radio is up;
+    the token comes from the hub's link button or is typed in.
     """
 
     VERSION = 1
 
     _discovered: dict[str, Any]
     _addon: str
+    _link_task: asyncio.Task[str] | None = None
+    _link_prompt: str = ""
+    _link_error: str | None = None
 
     @staticmethod
     @callback
@@ -218,6 +239,132 @@ class ZigbeeRsHubConfigFlow(ConfigFlow, domain=DOMAIN):
         self._addon = discovery_info.name
         self.context["title_placeholders"] = {"name": discovery_info.name}
         return await self.async_step_hassio_confirm()
+
+    async def async_step_zeroconf(self, discovery_info: ZeroconfServiceInfo) -> ConfigFlowResult:
+        """A hub announced its API on the LAN: the address and its coordinator's IEEE."""
+        if discovery_info.ip_address.version != 4:
+            return self.async_abort(reason="not_ipv4_address")
+        host = str(discovery_info.ip_address)
+        port = discovery_info.port or DEFAULT_PORT
+        props = discovery_info.properties
+        hub_id = str(props.get("id") or "").lower()
+        if hub_id:
+            await self.async_set_unique_id(hub_id)
+            self._retitle(host)
+            # The hub moved to another address: the entry follows it.
+            self._abort_if_unique_id_configured(updates={CONF_HOST: host, CONF_PORT: port})
+        # An entry for this address is this hub when it was added by
+        # address before the hub knew its coordinator (unique ID
+        # `host:port`), or when the hub announces no ID (an Avahi service
+        # file); not one of another coordinator.
+        for entry in self._async_current_entries(include_ignore=False):
+            uid = entry.unique_id
+            if entry.data.get(CONF_HOST) == host and (not hub_id or not uid or ":" in uid):
+                return self.async_abort(reason="already_configured")
+        self._discovered = {
+            CONF_HOST: host,
+            CONF_PORT: port,
+            CONF_PATH: str(props.get("path") or DEFAULT_PATH),
+        }
+        name = discovery_info.name.split(".", 1)[0]
+        self.context["title_placeholders"] = {"name": name}
+        return await self.async_step_zeroconf_confirm()
+
+    async def async_step_zeroconf_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Add the discovered hub: with its link button, or with the token."""
+        return self.async_show_menu(
+            step_id="zeroconf_confirm",
+            menu_options=["link", "token"],
+            description_placeholders={"host": self._discovered[CONF_HOST]},
+        )
+
+    def _link_url(self) -> str:
+        d = self._discovered
+        return hub_url(d[CONF_HOST], d[CONF_PORT], d[CONF_PATH])
+
+    async def async_step_link(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Ask the hub for its token and wait for someone to hold its button."""
+        if self._link_task is None:
+            waiting = asyncio.Event()
+
+            def on_waiting(link: dict[str, Any]) -> None:
+                self._link_prompt = str(link.get("press") or "")
+                waiting.set()
+
+            self._link_task = self.hass.async_create_task(
+                async_link(async_get_clientsession(self.hass), self._link_url(), on_waiting),
+                "zigbee_rs_hub link",
+            )
+            # The prompt once the hub waits for this request (not another
+            # client's), or the link's early end (no button, refused).
+            waited = asyncio.ensure_future(waiting.wait())
+            await asyncio.wait(
+                {self._link_task, waited},
+                timeout=LINK_START_WAIT,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            waited.cancel()
+        if not self._link_task.done():
+            return self.async_show_progress(
+                step_id="link",
+                progress_action="link",
+                progress_task=self._link_task,
+                description_placeholders={"press": self._link_prompt or "-"},
+            )
+        task, self._link_task = self._link_task, None
+        try:
+            self._discovered[CONF_TOKEN] = task.result()
+        except LinkError as err:
+            _LOGGER.info("No token from the hub's link button: %s", err)
+            self._link_error = f"link_{err.code}" if err.code in LINK_ERRORS else "link_failed"
+            return self.async_show_progress_done(next_step_id="token")
+        except CannotConnect as err:
+            _LOGGER.info("No token from the hub's link button: %s", err)
+            self._link_error = "cannot_connect"
+            return self.async_show_progress_done(next_step_id="token")
+        return self.async_show_progress_done(next_step_id="linked")
+
+    async def async_step_linked(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The hub gave its token: add it."""
+        errors: dict[str, str] = {}
+        info = await self._try(self._discovered, errors)
+        if info is None:
+            self._link_error = errors["base"]
+            return await self.async_step_token()
+        return await self._create_discovered(info)
+
+    async def async_step_token(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The API token of the discovered hub, typed in."""
+        errors: dict[str, str] = {}
+        if self._link_error is not None:
+            errors["base"], self._link_error = self._link_error, None
+        # Reached from the link's end, the input is the menu's choice.
+        if user_input is not None and CONF_TOKEN in user_input:
+            self._discovered[CONF_TOKEN] = user_input[CONF_TOKEN]
+            info = await self._try(self._discovered, errors)
+            if info is not None:
+                return await self._create_discovered(info)
+        return self.async_show_form(
+            step_id="token",
+            data_schema=vol.Schema({vol.Required(CONF_TOKEN): str}),
+            errors=errors,
+            description_placeholders={"host": self._discovered[CONF_HOST]},
+        )
+
+    async def _create_discovered(self, info: Mapping[str, Any]) -> ConfigFlowResult:
+        """The discovered hub's entry, unless another flow added it meanwhile."""
+        data = self._discovered
+        await self.async_set_unique_id(self._unique_id(data, info), raise_on_progress=False)
+        self._abort_if_unique_id_configured(
+            updates={k: data[k] for k in (CONF_HOST, CONF_PORT, CONF_TOKEN, CONF_PATH)}
+        )
+        return self.async_create_entry(
+            title=default_title(data[CONF_HOST]),
+            data=data,
+            options={CONF_SYNC_TIME_ZONE: True},
+        )
 
     async def async_step_hassio_confirm(
         self, user_input: dict[str, Any] | None = None

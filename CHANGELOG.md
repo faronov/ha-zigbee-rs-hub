@@ -10,6 +10,17 @@ the hub firmware each version needs.
 
 ## Unreleased
 
+- **Hubs on the network are discovered** (zeroconf): a hub that advertises
+  its API as `_zigbee-rs-hub._tcp` (the ESP hubs with
+  faronov/zigbee-rs-hub#352; not the ZB-GW03) is listed under *Settings →
+  Devices & services* as discovered. Adding it asks for the token with the
+  hub's link button (`hub/link/start`, hub API 1.12: hold the hub's button
+  while Home Assistant waits) or takes it typed in; a hub without the
+  button (older firmware) gets the token form. The TXT `id` (the
+  coordinator's IEEE address) is the entry's unique ID, so a hub added by
+  address is not offered again, and a discovered hub that moved to another
+  address updates its entry. Hubs that do not advertise are added by
+  address as before.
 - **A hub error says what to do** (hub API 1.15): the error of a request
   carries the hub's `hint` (and `reason`), shown after its message. *Permit
   join* on a hub without a Zigbee network now reads "network/permit_join

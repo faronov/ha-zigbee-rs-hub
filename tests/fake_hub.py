@@ -397,6 +397,11 @@ class FakeHub:
         # hub leaves the key out).
         self.coordinator_ieee: str | None = COORDINATOR_IEEE
         self.api_version = "1.1"
+        # API 1.12, the link button (`auth_required` `link`); None: none.
+        # `link_answer`: `granted` (the token once `hub/link/start` waited),
+        # an error code, or `silent` (never answers).
+        self.link: dict[str, Any] | None = None
+        self.link_answer = "granted"
         self.permit_join_cap = 254
         self.network = {
             "state": "up",
@@ -690,11 +695,24 @@ class FakeHub:
         ws = web.WebSocketResponse()
         await ws.prepare(request)
         self.connections += 1
-        await ws.send_json(
-            {"type": "auth_required", "hub": self.name, "api_version": self.api_version}
-        )
+        hello = {"type": "auth_required", "hub": self.name, "api_version": self.api_version}
+        if self.link is not None:
+            hello["link"] = self.link
+        await ws.send_json(hello)
         msg = await ws.receive()
+        if msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.CLOSING):
+            # A link client that found no button.
+            return ws
         auth = json.loads(msg.data) if msg.type == WSMsgType.TEXT else {}
+        while auth.get("type") == "hub/link/start":
+            self.requests.append(auth)
+            self.schema_problems += [f"hub/link/start: {e}" for e in SCHEMA.client_errors(auth)]
+            await self._link(ws, auth.get("id"))
+            msg = await ws.receive()
+            if msg.type != WSMsgType.TEXT:
+                # The client took the token and left.
+                return ws
+            auth = json.loads(msg.data)
         if msg.type == WSMsgType.TEXT:
             self.schema_problems += [f"auth: {e}" for e in SCHEMA.client_errors(auth)]
         if auth.get("token") != self.token:
@@ -727,6 +745,33 @@ class FakeHub:
             if entry in self.sockets:
                 self.sockets.remove(entry)
         return ws
+
+    async def _link(self, ws: web.WebSocketResponse, rid: Any) -> None:
+        """`hub/link/start` before `auth`, as `link` and `link_answer` say."""
+        # As the hub: `link_waiting` only for the request that waits (not
+        # one refused at once: `forbidden`, `busy`, `conflict`).
+        if self.link is None:
+            code = "unsupported"
+        elif self.link_answer in ("granted", "silent", "timeout"):
+            await ws.send_json({"type": "link_waiting", "id": rid, "left_s": 59})
+            if self.link_answer == "silent":
+                return
+            if self.link_answer == "granted":
+                await ws.send_json(
+                    {"type": "result", "id": rid, "success": True, "result": {"token": self.token}}
+                )
+                return
+            code = self.link_answer
+        else:
+            code = self.link_answer
+        await ws.send_json(
+            {
+                "type": "result",
+                "id": rid,
+                "success": False,
+                "error": {"code": code, "message": code},
+            }
+        )
 
     async def _answer(
         self, ws: web.WebSocketResponse, subs: dict[int, set[str]], req: dict[str, Any]

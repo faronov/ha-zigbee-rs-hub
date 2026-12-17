@@ -1,19 +1,21 @@
-"""Config flow: user step, errors, duplicates, reauth, reconfigure."""
+"""Config flow: user step, errors, duplicates, add-on and zeroconf discovery, reauth, reconfigure."""
 
 from __future__ import annotations
 
+from ipaddress import ip_address
 import socket
 
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.zigbee_rs_hub import config_flow
+from custom_components.zigbee_rs_hub import api, config_flow
 from custom_components.zigbee_rs_hub.const import CONF_PATH, DOMAIN
 from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_TOKEN
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.service_info.hassio import HassioServiceInfo
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .fake_hub import COORDINATOR_IEEE, TOKEN, FakeHub
 
@@ -341,3 +343,214 @@ async def test_reconfigure(
     finally:
         await hass.config_entries.async_unload(setup_entry.entry_id)
         await other.stop()
+
+
+def _zeroconf(port: int, props: dict | None = None, ip: str = "127.0.0.1") -> ZeroconfServiceInfo:
+    """What Home Assistant's zeroconf hands over for a hub's `_zigbee-rs-hub._tcp`."""
+    if props is None:
+        props = {
+            "id": COORDINATOR_IEEE,
+            "api": "1.13",
+            "fw": "zrh-test-0.7.1",
+            "board": "test-board",
+            "path": "/api",
+        }
+    return ZeroconfServiceInfo(
+        ip_address=ip_address(ip),
+        ip_addresses=[ip_address(ip)],
+        port=port,
+        hostname="zrh-test-board-ab0c.local.",
+        type="_zigbee-rs-hub._tcp.local.",
+        name="zrh-test-board-ab0c._zigbee-rs-hub._tcp.local.",
+        properties=props,
+    )
+
+
+async def _zc(hass: HomeAssistant, info: ZeroconfServiceInfo) -> dict:
+    return await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=info
+    )
+
+
+LINK = {"press": "hold the hub's button for 3-10 s", "window_s": 60}
+
+
+async def test_zeroconf_link_creates_entry(hass: HomeAssistant, fake_hub: FakeHub) -> None:
+    """A discovered hub: a confirmation, its link button gives the token, the entry."""
+    fake_hub.link = LINK
+    result = await _zc(hass, _zeroconf(fake_hub.port))
+    assert result["type"] is FlowResultType.MENU
+    assert result["step_id"] == "zeroconf_confirm"
+    assert result["menu_options"] == ["link", "token"]
+    assert result["description_placeholders"] == {"host": "127.0.0.1"}
+    flow = hass.config_entries.flow.async_get(result["flow_id"])
+    assert flow["context"]["unique_id"] == COORDINATOR_IEEE
+    assert flow["context"]["title_placeholders"] == {"name": "zrh-test-board-ab0c"}
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "link"}
+    )
+    await hass.async_block_till_done()
+    if result["type"] is FlowResultType.SHOW_PROGRESS:
+        result = await hass.config_entries.flow.async_configure(result["flow_id"])
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "zigbee-rs hub (127.0.0.1)"
+    assert result["data"] == {
+        CONF_HOST: "127.0.0.1",
+        CONF_PORT: fake_hub.port,
+        CONF_PATH: "/api",
+        CONF_TOKEN: TOKEN,
+    }
+    assert result["result"].unique_id == COORDINATOR_IEEE
+    assert fake_hub.calls("hub/link/start")
+    await hass.async_block_till_done()
+    await hass.config_entries.async_unload(result["result"].entry_id)
+
+
+async def test_zeroconf_link_timeout_falls_back_to_the_token(
+    hass: HomeAssistant, fake_hub: FakeHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nobody holds the button: the progress shows the hub's prompt, then
+    the token is asked for."""
+    monkeypatch.setattr(api, "LINK_SLACK", 0.1)
+    fake_hub.link = {**LINK, "window_s": 0.3}
+    fake_hub.link_answer = "silent"
+    result = await _zc(hass, _zeroconf(fake_hub.port))
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "link"}
+    )
+    assert result["type"] is FlowResultType.SHOW_PROGRESS
+    assert result["progress_action"] == "link"
+    assert result["description_placeholders"] == {"press": LINK["press"]}
+    await hass.async_block_till_done()
+    result = await hass.config_entries.flow.async_configure(result["flow_id"])
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "token"
+    assert result["errors"] == {"base": "link_timeout"}
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_TOKEN: "wrong"}
+    )
+    assert result["errors"] == {"base": "invalid_auth"}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_TOKEN: TOKEN})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].unique_id == COORDINATOR_IEEE
+    assert result["data"][CONF_TOKEN] == TOKEN
+    await hass.async_block_till_done()
+    await hass.config_entries.async_unload(result["result"].entry_id)
+
+
+@pytest.mark.parametrize(
+    ("link", "answer", "error"),
+    [
+        (None, "granted", "link_unsupported"),
+        (LINK, "conflict", "link_conflict"),
+        (LINK, "forbidden", "link_forbidden"),
+    ],
+)
+async def test_zeroconf_link_refused(
+    hass: HomeAssistant, fake_hub: FakeHub, link: dict | None, answer: str, error: str
+) -> None:
+    """A hub without the button (before API 1.12) or one that refuses: the token form says why."""
+    fake_hub.link = link
+    fake_hub.link_answer = answer
+    result = await _zc(hass, _zeroconf(fake_hub.port))
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "link"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "token"
+    assert result["errors"] == {"base": error}
+
+
+async def test_zeroconf_token_creates_entry(hass: HomeAssistant, fake_hub: FakeHub) -> None:
+    """The token typed in instead of the button."""
+    result = await _zc(hass, _zeroconf(fake_hub.port))
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "token"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "token"
+    assert result["errors"] == {}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_TOKEN: TOKEN})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].unique_id == COORDINATOR_IEEE
+    await hass.async_block_till_done()
+    await hass.config_entries.async_unload(result["result"].entry_id)
+
+
+async def test_zeroconf_of_a_configured_hub_updates_its_address(
+    hass: HomeAssistant, fake_hub: FakeHub
+) -> None:
+    """The hub set up already (by hand or discovered) moved: its entry takes
+    the new address, no new flow; a second discovery of a new hub while the
+    first waits is the same flow."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="zigbee-rs hub (10.0.0.9)",
+        unique_id=COORDINATOR_IEEE,
+        data={CONF_HOST: "10.0.0.9", CONF_PORT: 80, CONF_TOKEN: TOKEN, CONF_PATH: "/api"},
+    )
+    entry.add_to_hass(hass)
+    result = await _zc(hass, _zeroconf(fake_hub.port))
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert entry.data == {
+        CONF_HOST: "127.0.0.1",
+        CONF_PORT: fake_hub.port,
+        CONF_TOKEN: TOKEN,
+        CONF_PATH: "/api",
+    }
+    assert entry.title == "zigbee-rs hub (127.0.0.1)", "a default title follows the address"
+    assert not hass.config_entries.flow.async_progress()
+
+    other = {"id": "00124b00aabbccdd", "path": "/api"}
+    result = await _zc(hass, _zeroconf(fake_hub.port, other, ip="127.0.0.2"))
+    assert result["type"] is FlowResultType.MENU
+    result = await _zc(hass, _zeroconf(fake_hub.port, other, ip="127.0.0.3"))
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_in_progress"
+
+
+async def test_zeroconf_of_a_hub_added_by_address_or_without_id(
+    hass: HomeAssistant, fake_hub: FakeHub
+) -> None:
+    """An entry added before the hub knew its coordinator (unique ID
+    `host:port`) is the discovered hub at that address; so is any entry
+    there when the hub announces no ID (an Avahi service file). An entry of
+    another coordinator at that address is not."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="127.0.0.1:80",
+        data={CONF_HOST: "127.0.0.1", CONF_PORT: 80, CONF_TOKEN: TOKEN},
+    )
+    entry.add_to_hass(hass)
+    for props in (None, {"path": "/api"}):
+        result = await _zc(hass, _zeroconf(fake_hub.port, props))
+        assert result["type"] is FlowResultType.ABORT
+        assert result["reason"] == "already_configured"
+    hass.config_entries.async_update_entry(entry, unique_id="00124b0000000099")
+    result = await _zc(hass, _zeroconf(fake_hub.port))
+    assert result["type"] is FlowResultType.MENU
+
+
+async def test_zeroconf_without_id_sets_the_unique_id_once_linked(
+    hass: HomeAssistant, fake_hub: FakeHub
+) -> None:
+    """A hub announced without `id` (an Avahi service file): the unique ID
+    comes from the hub once the token is known."""
+    result = await _zc(hass, _zeroconf(fake_hub.port, {}))
+    assert result["type"] is FlowResultType.MENU
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "token"}
+    )
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_TOKEN: TOKEN})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].unique_id == COORDINATOR_IEEE
+    assert result["data"][CONF_PATH] == "/api"
+    await hass.async_block_till_done()
+    await hass.config_entries.async_unload(result["result"].entry_id)
+
+
+async def test_zeroconf_ipv6_only_aborts(hass: HomeAssistant) -> None:
+    result = await _zc(hass, _zeroconf(80, ip="fe80::1"))
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "not_ipv4_address"
