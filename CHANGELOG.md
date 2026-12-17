@@ -10,6 +10,13 @@ the hub firmware each version needs.
 
 ## Unreleased
 
+- **A hub error says what to do** (hub API 1.15): the error of a request
+  carries the hub's `hint` (and `reason`), shown after its message. *Permit
+  join* on a hub without a Zigbee network now reads "network/permit_join
+  failed: network_not_up: there is no Zigbee network yet (create one: …)"
+  instead of "busy: ZRHP status 0x05"; a radio whose firmware does not fit
+  its flash says which image to install (`ncp_layout_mismatch`). Older hubs
+  answer as before.
 - **The repair issue of devices without a definition lists only those
   that lack something** (hub API 1.13, the device record's `support`):
   a device the hub's generic Zigbee support covers completely (a standard

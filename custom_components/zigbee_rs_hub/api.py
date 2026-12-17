@@ -93,11 +93,18 @@ class HubApiError(HubError):
         message: str,
         backup: dict[str, Any] | None = None,
         previous_backup: dict[str, Any] | None = None,
+        reason: str | None = None,
+        hint: str | None = None,
     ) -> None:
-        """Error with the hub's code and message."""
-        super().__init__(f"{code}: {message}" if message else code)
+        """Error with the hub's code and message, and what to do (`hint`)."""
+        text = f"{code}: {message}" if message else code
+        # API 1.15: `reason` (a word) and `hint` (what the user can do, e.g.
+        # `network_not_up`: "create one: Create network on the Network card").
+        super().__init__(f"{text} ({hint})" if hint else text)
         self.code = code
         self.message = message
+        self.reason = reason
+        self.hint = hint
         # A restore or reset that failed after the leave answers the replaced
         # network's backup next to the error (device-support 14.6): the file
         # up to hub 0.4.1 (`backup`), a summary without keys since API 1.4
@@ -292,6 +299,8 @@ class HubClient:
                         str(err.get("message", "")),
                         backup if isinstance(backup, dict) else None,
                         previous if isinstance(previous, dict) else None,
+                        str(err["reason"]) if err.get("reason") else None,
+                        str(err["hint"]) if err.get("hint") else None,
                     )
                 )
         elif kind == "event":
