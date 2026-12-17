@@ -29,7 +29,9 @@ device_trigger.py).
 
 Repair issues: the hub crashed (API 1.7: one per crash record nobody has
 seen, crash.py; older hubs: the last reset was a crash); the devices without a
-definition (generic only: one issue listing them; a device whose catalog
+definition (generic only: one issue listing them; from API 1.13 only those
+whose record's `support` is `generic_partial`, each with its `support_gaps`
+in words, the selector `support_gap` of strings.json; a device whose catalog
 matches need features this firmware lacks: one each); an interview partial
 for hours (fix: re-interview); a device offline for a day or gone (left);
 the last catalog update failed (fix: retry); a device removal that waits
@@ -58,6 +60,7 @@ from homeassistant.helpers import (
     issue_registry as ir,
 )
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 
 from . import const, crash
@@ -206,6 +209,40 @@ def _kib(n: Any) -> str:
     return "?"
 
 
+def listed_without_definition(record: dict[str, Any]) -> bool:
+    """Whether a device the catalog has no definition for is in the repair issue.
+
+    Hubs before API 1.13 (no `support` in the record): every one. From 1.13
+    only those generic support does not cover completely (`generic_partial`).
+    """
+    support = record.get("support")
+    return support is None or support == "generic_partial"
+
+
+def _hex(value: Any) -> str:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return f"0x{value:04X}"
+    return "?"
+
+
+def gap_text(gap: Any, words: dict[str, str]) -> str:
+    """One of a record's `support_gaps` in words (`words`: kind → template)."""
+    if not isinstance(gap, dict):
+        return str(gap)
+    kind = str(gap.get("kind"))
+    template = words.get(kind) or words.get("other") or "{kind}"
+    try:
+        return template.format(
+            kind=kind,
+            endpoint=gap.get("endpoint", "?"),
+            cluster=_hex(gap.get("cluster")),
+            attribute=_hex(gap.get("attribute")),
+            manufacturer=_hex(gap.get("manufacturer")),
+        )
+    except (IndexError, KeyError, ValueError):
+        return kind
+
+
 def _model(record: dict[str, Any]) -> str:
     return " ".join(
         str(x) for x in (record.get("manufacturer"), record.get("model_id")) if x
@@ -278,6 +315,8 @@ class HubMonitor:
         # one issue of the hub.
         self._catalog_issues: set[tuple[str, str]] = set()
         self._no_definition: set[str] = set()
+        # The `support_gaps` kinds in words, in HA's language (read once).
+        self._gap_words: dict[str, str] | None = None
         # Devices `definition_missing` was fired for (or that were missing
         # already at the first catalog status: no event for those).
         self._missing_fired: set[str] = set()
@@ -309,6 +348,9 @@ class HubMonitor:
     @callback
     def async_start(self) -> list[CALLBACK_TYPE]:
         """Follow the catalog and check the timed issues; returns the cancellers."""
+        self.hub.entry.async_create_task(
+            self.hass, self._load_gap_words(), f"{DOMAIN} support gap words"
+        )
         self._catalog_changed()
         return [
             self.hub.catalog.add_listener(self._catalog_changed),
@@ -632,7 +674,7 @@ class HubMonitor:
             is_fixable=fixable,
             severity=severity,
             translation_key=kind,
-            translation_placeholders={"hub": self.hub.entry.title, **placeholders},
+            translation_placeholders={"hub": self.hub.display_name, **placeholders},
         )
 
     @callback
@@ -1014,7 +1056,7 @@ class HubMonitor:
             severity=ir.IssueSeverity.ERROR,
             translation_key=ISSUE_HUB_CRASH,
             translation_placeholders={
-                "hub": self.hub.entry.title,
+                "hub": self.hub.display_name,
                 "reason": text,
                 "boot": _local(boot),
             },
@@ -1062,19 +1104,47 @@ class HubMonitor:
         self._no_definition = {d for k, d in present if k == ISSUE_NO_DEFINITION}
         self._update_no_definition()
 
+    async def _load_gap_words(self) -> None:
+        prefix = f"component.{DOMAIN}.selector.support_gap.options."
+        try:
+            strings = await async_get_translations(
+                self.hass, self.hass.config.language, "selector", {DOMAIN}
+            )
+        except HomeAssistantError as err:
+            _LOGGER.debug("support gap translations: %s", err)
+            strings = {}
+        self._gap_words = {
+            k.removeprefix(prefix): v for k, v in strings.items() if k.startswith(prefix)
+        }
+        self._update_no_definition()
+
     @callback
     def _update_no_definition(self) -> None:
         """The issue listing the devices without a definition."""
+        words = self._gap_words
+        if words is None:
+            return  # _load_gap_words updates it
         devices = sorted(
-            (self._name(dev_id, str(rec.get("name") or rec.get("model") or dev_id)), _model(rec))
+            (
+                self._name(dev_id, str(rec.get("name") or rec.get("model") or dev_id)),
+                _model(rec),
+                "; ".join(gap_text(g, words) for g in gaps)
+                if isinstance(gaps := rec.get("support_gaps"), list)
+                else "",
+            )
             for dev_id in self._no_definition
-            if (rec := self.hub.devices.get(dev_id)) is not None and rec.get("disabled") is not True
+            if (rec := self.hub.devices.get(dev_id)) is not None
+            and rec.get("disabled") is not True
+            and listed_without_definition(rec)
         )
         ident = issue_id(ISSUE_NO_DEFINITION, self._entry_id)
         if not devices:
             self._delete(ident)
             return
-        lines = [f"- {name} ({model})" for name, model in devices[:_LIST_MAX]]
+        lines = [
+            f"- {name} ({model})" + (f": {gaps}" if gaps else "")
+            for name, model, gaps in devices[:_LIST_MAX]
+        ]
         if len(devices) > _LIST_MAX:
             lines.append("- …")
         self._create(

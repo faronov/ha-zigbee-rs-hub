@@ -1062,7 +1062,7 @@ def updater_issue(hass: HomeAssistant, hub: ZigbeeRsHub, status: dict[str, Any])
         severity=ir.IssueSeverity.WARNING,
         translation_key="updater_keyless" if state == "keyless" else "updater_other_keys",
         translation_placeholders={
-            "hub": hub.entry.title,
+            "hub": hub.display_name,
             "updater": str(status.get("safeboot") or "unknown"),
             "board": str(status.get("board") or "unknown"),
             **updater_reflash(str(status.get("board") or "")),
@@ -1106,7 +1106,7 @@ def board_issue(
         severity=ir.IssueSeverity.WARNING,
         translation_key="hub_board_unknown",
         translation_placeholders={
-            "hub": hub.entry.title,
+            "hub": hub.display_name,
             "board": board or "none",
             "image": family or "unknown",
             "tag": rel.tag,

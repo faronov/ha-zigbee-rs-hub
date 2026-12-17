@@ -316,7 +316,7 @@ class CrashReports:
                 severity=ir.IssueSeverity.ERROR,
                 translation_key=ISSUE_CRASH_REPORT,
                 translation_placeholders={
-                    "hub": self.hub.entry.title,
+                    "hub": self.hub.display_name,
                     "record": str(record["id"]),
                     "version": str(fw.get("version") or "-"),
                     "time": _when(record),

@@ -46,6 +46,8 @@ from .const import (
     DEFAULT_PATH,
     DEFAULT_PORT,
     DOMAIN,
+    default_title,
+    is_default_title,
 )
 from .hub import async_fetch_info
 
@@ -140,6 +142,13 @@ class ZigbeeRsHubConfigFlow(ConfigFlow, domain=DOMAIN):
     def _unique_id(data: Mapping[str, Any], info: Mapping[str, Any]) -> str:
         return info.get("coordinator_ieee") or f"{data[CONF_HOST]}:{data[CONF_PORT]}"
 
+    @callback
+    def _retitle(self, host: str) -> None:
+        """A default title (made from the address) of this unique ID's entry follows `host`."""
+        entry = self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, self.unique_id)
+        if entry is not None and is_default_title(entry.title):
+            self.hass.config_entries.async_update_entry(entry, title=default_title(host))
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Host, port and token."""
         errors: dict[str, str] = {}
@@ -148,11 +157,12 @@ class ZigbeeRsHubConfigFlow(ConfigFlow, domain=DOMAIN):
             info = await self._try(user_input, errors)
             if info is not None:
                 await self.async_set_unique_id(self._unique_id(user_input, info))
+                self._retitle(user_input[CONF_HOST])
                 self._abort_if_unique_id_configured(
                     updates={CONF_HOST: user_input[CONF_HOST], CONF_PORT: user_input[CONF_PORT]}
                 )
                 return self.async_create_entry(
-                    title=f"zigbee-rs hub ({user_input[CONF_HOST]})",
+                    title=default_title(user_input[CONF_HOST]),
                     data={**user_input, CONF_PATH: DEFAULT_PATH},
                     options={CONF_SYNC_TIME_ZONE: True},
                 )
@@ -179,6 +189,7 @@ class ZigbeeRsHubConfigFlow(ConfigFlow, domain=DOMAIN):
         ieee = info.get("coordinator_ieee")
         if ieee:
             await self.async_set_unique_id(ieee)
+            self._retitle(data[CONF_HOST])
             # The add-on's address and token win over what an entry kept.
             self._abort_if_unique_id_configured(
                 updates={k: data[k] for k in (CONF_HOST, CONF_PORT, CONF_TOKEN, CONF_PATH)}
@@ -257,6 +268,10 @@ class ZigbeeRsHubConfigFlow(ConfigFlow, domain=DOMAIN):
                 if ieee and entry.unique_id and ":" not in entry.unique_id:
                     await self.async_set_unique_id(ieee)
                     self._abort_if_unique_id_mismatch(reason="wrong_hub")
+                if is_default_title(entry.title):
+                    return self.async_update_reload_and_abort(
+                        entry, data=data, title=default_title(data[CONF_HOST])
+                    )
                 return self.async_update_reload_and_abort(entry, data=data)
         return self.async_show_form(
             step_id="reconfigure",

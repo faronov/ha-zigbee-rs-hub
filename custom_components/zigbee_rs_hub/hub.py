@@ -185,6 +185,22 @@ class ZigbeeRsHub:
         return (DOMAIN, f"hub_{self.entry.entry_id}")
 
     @property
+    def display_name(self) -> str:
+        """The hub as people name it, in repair issues.
+
+        Its device's name as the user set it, else the config entry's title,
+        unless that is the address a manual set-up put there, the current
+        or an earlier one (then `zigbee-rs hub`).
+        """
+        dev = self._hub_device_id and dr.async_get(self.hass).async_get(self._hub_device_id)
+        if dev and dev.name_by_user:
+            return dev.name_by_user
+        title = self.entry.title
+        if not title or const.is_default_title(title):
+            return const.HUB_NAME
+        return title
+
+    @property
     def supports_network(self) -> bool:
         """API 1.1: network/info and the `network` topic."""
         return api_has(self.info.get("api_version"), API_NETWORK)
@@ -249,7 +265,7 @@ class ZigbeeRsHub:
                 severity=ir.IssueSeverity.ERROR,
                 translation_key=ISSUE_UNSUPPORTED_API,
                 translation_placeholders={
-                    "hub": self.entry.title,
+                    "hub": self.display_name,
                     "version": err.version,
                     "supported": err.supported,
                 },
@@ -893,7 +909,7 @@ class ZigbeeRsHub:
                 raise HomeAssistantError(
                     translation_domain=DOMAIN,
                     translation_key="store_unavailable",
-                    translation_placeholders={"hub": self.entry.title, "error": str(why)},
+                    translation_placeholders={"hub": self.display_name, "error": str(why)},
                 ) from err
             raise
         if not self.supports_network:

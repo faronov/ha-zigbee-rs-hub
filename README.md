@@ -461,7 +461,11 @@ has, and the integration maps them 1:1 onto HA platforms.
   Older hubs: the last restart was a crash (`hub/system` `reset_reason`:
   panic, watchdog, brownout; kept over HA restarts, shown again after the
   next crash, gone after a clean restart); the devices the catalog has no
-  definition for (one issue listing them: they work on generic support); a
+  definition for (one issue listing them: they work on generic support;
+  from hub API 1.13 only those generic support does not cover completely,
+  each with what it lacks: a manufacturer cluster or attribute, Tuya
+  datapoints, a cluster without entities, refused reporting, an unfinished
+  interview); a
   device whose catalog matches need features this hub firmware lacks (one
   each, with the reason, e.g. `requires template.tuya_…`); an interview
   partial for more than 2 hours (fix: wake the device and re-interview it);
@@ -478,6 +482,10 @@ has, and the integration maps them 1:1 onto HA platforms.
   with the hub's reason: the hub runs from RAM, devices paired now are lost
   at its restart; Permit join is refused with a clear error until then,
   the `permit_join` action's **Pair without storage** opens it anyway).
+  The issues name the hub as its device is named in Home Assistant (once
+  you rename it), else by the config entry's title; the default title
+  made from the hub's address (of any address it had) reads `zigbee-rs
+  hub`, and follows a new address set by reconfiguring or discovery.
 - **Device pictures** (option, off by default; *Configure* → *Device
   pictures*): a **Picture** `image` entity per Zigbee and
   Green Power device with Zigbee2MQTT's picture of its model, the one the

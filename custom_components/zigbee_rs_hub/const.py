@@ -8,6 +8,19 @@ from typing import Final
 from homeassistant.const import Platform
 
 DOMAIN: Final = "zigbee_rs_hub"
+# The hub's name for people when nobody named it (hub.py `display_name`).
+HUB_NAME: Final = "zigbee-rs hub"
+
+
+def default_title(host: str) -> str:
+    """The config entry title a manual set-up gives a hub: its address."""
+    return f"{HUB_NAME} ({host})"
+
+
+def is_default_title(title: str) -> bool:
+    """A title `default_title` made, of whatever address the hub had."""
+    return title.startswith(f"{HUB_NAME} (") and title.endswith(")")
+
 
 DEFAULT_PORT: Final = 80
 DEFAULT_PATH: Final = "/api"

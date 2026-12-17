@@ -682,7 +682,7 @@
     },
     "no_definition": {
       "title": "Devices without a device definition on {hub}",
-      "description": "The definitions catalog of {hub} has nothing for these devices ({count}):\n\n{devices}\n\nThey run on the hub's generic Zigbee support only, so device-specific entities and settings may be missing. If something is missing, ask for a definition (attach the device's diagnostics) or upload your own in the hub's web UI.\n\nA device leaves this list once it has a definition."
+      "description": "The definitions catalog of {hub} has nothing for these devices ({count}), and the hub's generic Zigbee support does not expose everything they have (what is missing follows each device, where the hub tells it):\n\n{devices}\n\nDevice-specific entities and settings may be missing. Ask for a definition (attach the device's diagnostics) or upload your own in the hub's web UI. Devices that generic support covers completely are not listed.\n\nA device leaves this list once it has a definition."
     },
     "definition_refused": {
       "title": "The definition of {name} needs newer hub firmware",
@@ -1416,6 +1416,18 @@
         "auto": "Auto: when the coordinator IEEE changed",
         "always": "Always",
         "never": "Never"
+      }
+    },
+    "support_gap": {
+      "options": {
+        "interview_incomplete": "interview not complete",
+        "tuya_ef00": "Tuya datapoints (cluster 0xEF00)",
+        "mfr_cluster": "manufacturer cluster {cluster}",
+        "unmapped_cluster": "cluster {cluster} not exposed",
+        "mfr_attribute": "manufacturer attribute {attribute} of cluster {cluster}",
+        "reporting_refused": "no reporting of cluster {cluster}",
+        "gp_manufacturer": "manufacturer-specific Green Power commands",
+        "other": "{kind}"
       }
     }
   }

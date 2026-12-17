@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 import contextlib
 import json
+from pathlib import Path
 
 import aiohttp
 import pytest
@@ -159,3 +160,16 @@ async def test_the_fake_hub_refuses_requests_off_the_schema(fake_hub: FakeHub) -
     assert any("devices/get" in p and "verbose" in p for p in problems), problems
     assert any("network/permit_join" in p and "300" in p for p in problems), problems
     assert not any("hub/info" in p for p in problems), problems
+
+
+@pytest.mark.parametrize("name", SETS)
+def test_support_gaps_have_words(name: str) -> None:
+    """Every kind of `support_gaps` a hub's schema has (API 1.13) has its words."""
+    gap = Schema(FIXTURES / name / "zrh-api-1.schema.json").defs.get("support_gap")
+    if gap is None:
+        pytest.skip("the hub's API has no support coverage (before 1.13)")
+    strings = json.loads(
+        (Path(__file__).parent.parent / "custom_components" / DOMAIN / "strings.json").read_text()
+    )
+    words = strings["selector"]["support_gap"]["options"]
+    assert sorted(set(gap["properties"]["kind"]["enum"]) - set(words)) == []

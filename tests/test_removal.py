@@ -108,7 +108,7 @@ async def test_sleeping_device_removed_when_it_wakes_up(
     pending = issue(hass, "removal_pending", config_entry, REMOTE_DEV)
     assert pending is not None and pending.is_fixable
     assert pending.translation_placeholders == {
-        "hub": config_entry.title,
+        "hub": "zigbee-rs hub",
         "name": "Remote",
         "deadline": local(NOW + 3600),
     }
