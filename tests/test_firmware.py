@@ -1188,6 +1188,43 @@ async def test_a_keyless_updater_raises_a_repair_issue(
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 
+async def test_the_updater_repairs_follow_the_hub_while_github_is_down(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+) -> None:
+    # An old keyless repair, then GitHub unreachable: the hub's own state still decides.
+    fake_hub.maint.s3_safeboot("0.5.0")
+    publish_hub(github, "0.5.0")
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    await _check(hass, entity_id)
+    keyless = f"updater_keyless_{config_entry.entry_id}"
+    broken = f"updater_broken_{config_entry.entry_id}"
+    reg = ir.async_get(hass)
+    assert reg.async_get_issue(DOMAIN, keyless) is not None
+    github.down = True
+    # The hub's updater install was cut short.
+    fake_hub.maint.firmware["trust"] = {
+        "updater": "unknown",
+        "updater_keys": [],
+        "release_keys": ["bb"],
+    }
+    fake_hub.maint.firmware["updater"] = {"state": "broken", "message": "did not finish"}
+    await _check(hass, entity_id)
+    assert reg.async_get_issue(DOMAIN, broken) is not None
+    assert reg.async_get_issue(DOMAIN, keyless) is None
+    # Installed again: no issue left, GitHub still down.
+    fake_hub.maint.firmware["trust"] = {
+        "updater": "keyed",
+        "updater_keys": ["bb"],
+        "release_keys": ["bb"],
+    }
+    fake_hub.maint.firmware["updater"] = {"state": "ok", "message": None}
+    await _check(hass, entity_id)
+    assert reg.async_get_issue(DOMAIN, broken) is None
+    assert reg.async_get_issue(DOMAIN, keyless) is None
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
 async def test_an_updater_being_installed_or_broken_is_no_keyless_repair(
     hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
 ) -> None:

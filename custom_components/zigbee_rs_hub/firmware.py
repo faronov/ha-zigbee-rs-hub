@@ -1014,7 +1014,7 @@ def updater_trust(status: dict[str, Any]) -> str | None:
     """`keyed`, `keyless`, `other_keys` or `unknown` for a hub on the safeboot layout; `None` otherwise.
 
     A hub that reports no `trust` (0.6.0 and earlier) runs a 0.1.x updater, which has no key.
-    `unknown` (API 1.13): the updater is being installed or broken, its keys cannot be read now.
+    `unknown` (API 1.14): the updater is being installed or broken, its keys cannot be read now.
     """
     if status.get("method") != "safeboot":
         return None
@@ -1030,7 +1030,7 @@ def updater_trust(status: dict[str, Any]) -> str | None:
 
 
 def updater_state(status: dict[str, Any]) -> str | None:
-    """`firmware/status` `updater.state` (API 1.13: `ok`, `installing`, `broken`); `None` before."""
+    """`firmware/status` `updater.state` (API 1.14: `ok`, `installing`, `broken`); `None` before."""
     updater = status.get("updater")
     state = updater.get("state") if isinstance(updater, dict) else None
     return state if isinstance(state, str) else None
@@ -1366,9 +1366,9 @@ class HubFirmwareUpdate(_FirmwareEntity):
 
     async def _check(self, force: bool) -> None:
         self._note = None
-        rel = await self.releases.latest(force)
-        self._release = rel
         self._image = None
+        # The hub's own state first: its updater's repairs follow it even while
+        # GitHub cannot be reached (the release lookup below may fail).
         # hub/system carries firmware/status (and the PSRAM variant); a hub that
         # cannot answer it still answers firmware/status.
         try:
@@ -1383,6 +1383,8 @@ class HubFirmwareUpdate(_FirmwareEntity):
         self._status = status if isinstance(status, dict) else {}
         updater_issue(self.hass, self.hub, self._status)
         self._family = image_family(self._status.get("version") or system.get("version"))
+        rel = await self.releases.latest(force)
+        self._release = rel
         if rel is None:
             self._note = f"No {HUB_TAG_PREFIX}* release of {HUB_REPOSITORY}"
             return

@@ -208,7 +208,7 @@ has, and the integration maps them 1:1 onto HA platforms.
   keys) gets a repair issue explaining the reflash that fixes it (a hub
   after 0.7.1 installs the signed updater itself: Settings › Firmware in
   its web UI; older hubs over USB). Such a hub reports its updater's own
-  install (`firmware/status` `updater`, API 1.13): while the updater is
+  install (`firmware/status` `updater`, API 1.14): while the updater is
   written its keys are `unknown` and no issue is raised; an install cut
   short raises **its updater is broken**, which the next install ends.
 - **Radio firmware** (`update`, on the hub device) on hubs with the NCP

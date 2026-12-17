@@ -47,7 +47,9 @@ the hub firmware each version needs.
   raised; an install cut short (`broken`) raises **its updater is broken**,
   pointing at the hub's Settings › Firmware, and goes once the updater is
   whole again. The keyless repair now names that online install for hubs
-  after 0.7.1. Older hubs: unchanged.
+  after 0.7.1. The hub's state is read before the release lookup, so
+  these repairs follow the hub while GitHub cannot be reached. Older hubs:
+  unchanged.
 - Tests: the integration is checked against the hub's WebSocket API
   schema and a recorded hub session, for hub 0.7.1 and the hub's main
   (`tests/test_api_compat.py`; README, *API compatibility*). The fake hub

@@ -641,6 +641,8 @@ class FakeGithub:
         """No releases yet: `releases[repo]` is the list the API returns."""
         self.releases: dict[str, list[dict[str, Any]]] = {}
         self.requests: list[str] = []
+        # The API down (HTTP 503 for every request).
+        self.down = False
         self.port = 0
         self._runner: web.AppRunner | None = None
 
@@ -678,6 +680,8 @@ class FakeGithub:
     async def _list(self, request: web.Request) -> web.Response:
         repo = f"{request.match_info['owner']}/{request.match_info['repo']}"
         self.requests.append(f"list {repo}")
+        if self.down:
+            raise web.HTTPServiceUnavailable
         per_page = int(request.query.get("per_page", 30))
         items = [
             {k: v for k, v in r.items() if k != "_files"}
@@ -689,6 +693,8 @@ class FakeGithub:
         # GitHub's latest release: the newest that is neither a draft nor a pre-release.
         repo = f"{request.match_info['owner']}/{request.match_info['repo']}"
         self.requests.append(f"latest {repo}")
+        if self.down:
+            raise web.HTTPServiceUnavailable
         for r in self.releases.get(repo, []):
             if not r.get("draft") and not r.get("prerelease"):
                 rel = {k: v for k, v in r.items() if k != "_files"}
