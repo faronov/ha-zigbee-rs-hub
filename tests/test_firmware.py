@@ -186,6 +186,7 @@ def test_pick_h2_image() -> None:
         "board": "thread-br-h2-ncp",
         "role": "app",
         "version": "0.1.6",
+        "parts": [],
     }
     assert firmware.pick_h2_image({"boards": manifest["boards"][:1]}) is None
     # The ZBBridge-PR2's 2 MB H2: its own board, never the Thread BR board's image.
@@ -581,6 +582,56 @@ async def test_h2_ncp_update_from_a_release(
     await _install(hass, entity_id)
     assert fake_hub.maint.ncp_flashed == h2_app
     await wait_for(hass, lambda: hass.states.get(entity_id).state == STATE_OFF)
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_an_h2_update_takes_the_whole_image_set(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, github: FakeGithub
+) -> None:
+    # A release with the bootloader, the partition table and otadata: all go
+    # up after the app (hub API 1.15 refuses an app alone when the layout
+    # changes, e.g. a 2 MB H2 that ran the 4 MB build).
+    fake_hub.maint.s3_safeboot("0.5.0")
+    fake_hub.maint.ncp_fw = "0.1.11"
+    fake_hub.network["ncp"]["fw"] = "0.1.10"
+    files = {
+        "app": ("zrhp-ncp-h2-br-2mb-0.1.11-app.bin", b"\xe9" + bytes(range(100)) * 40),
+        "bootloader": ("zrhp-ncp-h2-br-2mb-0.1.11-bootloader.bin", b"\xe9" + b"b" * 3000),
+        "partition_table": (
+            "zrhp-ncp-h2-br-2mb-0.1.11-partition-table.bin",
+            b"\xaa\x50" + b"t" * 3070,
+        ),
+        "otadata": ("zrhp-ncp-h2-br-2mb-0.1.11-otadata-blank.bin", b"\xff" * 8192),
+    }
+    entry = {
+        role: {"name": n, "size": len(d), "sha256": hashlib.sha256(d).hexdigest()}
+        for role, (n, d) in files.items()
+    }
+    manifest = {
+        "schema": 1,
+        "tag": "ncp-v0.1.11",
+        "version": "0.1.11",
+        "boards": [{"id": "thread-br-h2-ncp", "app_version": "0.1.11", "files": entry}],
+        "gecko_images": [],
+    }
+    github.add(
+        NCP_REPO,
+        "ncp-v0.1.11",
+        {"release-manifest.json": json.dumps(manifest).encode()} | dict(files.values()),
+    )
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "ncp_firmware")
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_ON, "0.1.11")
+    await _install(hass, entity_id)
+    assert fake_hub.maint.ncp_flashed == files["app"][1]
+    assert [c.get("part", "app") for c in fake_hub.calls("ncp/update/begin")] == [
+        "app",
+        "bootloader",
+        "partition_table",
+        "otadata",
+    ]
+    assert fake_hub.maint.ncp_parts == {r: d for r, (_n, d) in files.items() if r != "app"}
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 

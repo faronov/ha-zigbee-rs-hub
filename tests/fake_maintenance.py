@@ -134,6 +134,9 @@ class FakeMaintenance:
         self.ncp_job: dict[str, Any] = {"running": False, "phase": "", "sent": 0, "total": 0}
         self.ncp_update: dict[str, Any] | None = None
         self.ncp_flashed: bytes | None = None
+        # The H2 image's other parts staged with the app (`part`: data).
+        self.ncp_parts: dict[str, bytes] = {}
+        self.ncp_part = "app"
         self.ncp_start: dict[str, Any] | None = None
         # The flash fails (the hub keeps running).
         self.ncp_fail = False
@@ -474,7 +477,10 @@ class FakeMaintenance:
             await ok(self.ncp_status())
         elif kind == "ncp/update/begin":
             self.ncp_upload = bytearray()
-            self.ncp_image = None
+            self.ncp_part = req.get("part", "app")
+            if self.ncp_part == "app":
+                self.ncp_image = None
+                self.ncp_parts = {}
             await ok({"chunk": 4096, "store": 655360})
         elif kind == "ncp/update/chunk":
             data = base64.b64decode(req["data"])
@@ -485,6 +491,10 @@ class FakeMaintenance:
             await ok({"written": len(self.ncp_upload)})
         elif kind == "ncp/update/end":
             data, self.ncp_upload = bytes(self.ncp_upload or b""), None
+            if self.ncp_part != "app":
+                self.ncp_parts[self.ncp_part] = data
+                await ok({k: v for k, v in (self.ncp_image or {}).items() if k != "data"})
+                return
             self.ncp_image = {
                 "size": len(data),
                 "sha256": hashlib.sha256(data).hexdigest(),

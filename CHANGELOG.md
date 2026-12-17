@@ -21,6 +21,13 @@ the hub firmware each version needs.
   address is not offered again, and a discovered hub that moved to another
   address updates its entry. Hubs that do not advertise are added by
   address as before.
+- **An H2 radio update uploads the release's whole image set**: the app,
+  then its bootloader, partition table and otadata, each when the release
+  has it (`ncp/update/begin` `part`). The hub writes a bootloader or table only when it differs from
+  the radio's, so a normal update is unchanged; a layout change (a 2 MB H2
+  that ran the 4 MB build, moving to the 2 MB image) is no longer refused
+  by the hub (API 1.15 refuses an app alone then: it would run under the
+  old partition table).
 - **A hub error says what to do** (hub API 1.15): the error of a request
   carries the hub's `hint` (and `reason`), shown after its message. *Permit
   join* on a hub without a Zigbee network now reads "network/permit_join

@@ -247,6 +247,8 @@ NCP_CHIP_FAMILY = "EFR32MG24"
 # board's (hubs before 0.7.0 name none).
 H2_CHIP = "ESP32-H2"
 H2_BOARD_ID = "thread-br-h2-ncp"
+# The H2 image's other files, uploaded after its app (`ncp/update/begin` `part`).
+H2_PARTS = ("bootloader", "partition_table", "otadata")
 
 
 def h2_release_board(status: Any) -> str:
@@ -259,7 +261,12 @@ def pick_h2_image(manifest: dict[str, Any], board_id: str = H2_BOARD_ID) -> dict
     """The H2 app image of `board_id` in a zigbee-rs NCP release manifest.
 
     From `boards[]`: the board's `files.app` (the hub writes the app slot
-    through the H2's ROM loader); `None` unless exactly one.
+    through the H2's ROM loader), with its `parts`: the board's
+    `bootloader`, `partition_table` and `otadata` files (those the release
+    has), uploaded after the app (hub API 1.15 refuses an app alone when the
+    radio's running firmware does not fit its flash; the hub writes a
+    bootloader or table only when it differs from the radio's, and a blank
+    otadata when none is uploaded); `None` unless exactly one.
     """
     found = []
     for b in manifest.get("boards") or []:
@@ -269,6 +276,18 @@ def pick_h2_image(manifest: dict[str, Any], board_id: str = H2_BOARD_ID) -> dict
         if not isinstance(f, dict) or not isinstance(f.get("name"), str):
             continue
         version = b.get("app_version")
+        parts = []
+        for role in H2_PARTS:
+            p = b["files"].get(role)
+            if isinstance(p, dict) and isinstance(p.get("name"), str):
+                parts.append(
+                    {
+                        "role": role,
+                        "name": p["name"],
+                        "size": p.get("size"),
+                        "sha256": p.get("sha256"),
+                    }
+                )
         found.append(
             {
                 "name": f["name"],
@@ -277,6 +296,7 @@ def pick_h2_image(manifest: dict[str, Any], board_id: str = H2_BOARD_ID) -> dict
                 "board": board_id,
                 "role": "app",
                 "version": version if isinstance(version, str) and version else None,
+                "parts": parts,
             }
         )
     return found[0] if len(found) == 1 else None
@@ -837,6 +857,7 @@ async def async_ncp_flash(
     upload_only: bool = False,
     progress: Callable[[float], None] | None = None,
     release: dict[str, Any] | None = None,
+    parts: list[tuple[str, bytes, dict[str, Any] | None]] | None = None,
 ) -> dict[str, Any]:
     """Upload a GBL to the hub's MG24 image store and flash it (`ncp/update/*`).
 
@@ -846,7 +867,8 @@ async def async_ncp_flash(
     over (it keeps its own backup first). `progress` gets 0 to 1: the upload
     is the first tenth, the XMODEM transfer the rest. `release`: the file's
     signed statement (the hub checks it); without one the upload is a local
-    one (`authenticity: unauthenticated`).
+    one (`authenticity: unauthenticated`). `parts`: an H2 image's other files
+    (`part`, data, statement), uploaded after the app into the same set.
     """
 
     def report(x: float) -> None:
@@ -879,6 +901,18 @@ async def async_ncp_flash(
             lambda x: report(x / 10),
         )
         image = await hub.async_request("ncp/update/end", timeout=END_TIMEOUT)
+        for part, pdata, statement in parts or []:
+            begin = await hub.async_request(
+                "ncp/update/begin",
+                size=len(pdata),
+                sha256=hashlib.sha256(pdata).hexdigest(),
+                part=part,
+                **({"release": statement} if statement else {}),
+            )
+            await upload(
+                hub, "ncp/update", pdata, int((begin or {}).get("chunk") or CHUNK), lambda _x: None
+            )
+            await hub.async_request("ncp/update/end", timeout=END_TIMEOUT)
     except BaseException:
         # Also on a disconnect or a cancellation (best effort).
         await _quiet(hub, "ncp/update/abort")
@@ -1597,9 +1631,24 @@ class NcpFirmwareUpdate(_FirmwareEntity):
         statement = await self.releases.statement(
             rel, image["board"], image["role"], image["name"], image.get("sha256")
         )
+        parts = []
+        for p in image.get("parts") or []:
+            pdata = await self.releases.fetch(
+                rel, p["name"], NCP_IMAGE_MAX, p.get("sha256"), self._verified
+            )
+            if isinstance(p.get("size"), int) and len(pdata) != p["size"]:
+                raise HomeAssistantError(
+                    f"{p['name']}: {len(pdata)} B, the manifest says {p['size']}"
+                )
+            pstatement = await self.releases.statement(
+                rel, image["board"], p["role"], p["name"], p.get("sha256")
+            )
+            parts.append((p["role"], pdata, pstatement))
         self._begin_install()
         try:
-            await async_ncp_flash(self.hub, data, progress=self._progress, release=statement)
+            await async_ncp_flash(
+                self.hub, data, progress=self._progress, release=statement, parts=parts
+            )
         finally:
             self._attr_in_progress = False
             self._attr_update_percentage = None
