@@ -1,5 +1,6 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
         "title": "zigbee-rs hub",
@@ -19,6 +20,24 @@
         "title": "zigbee-rs hub",
         "description": "Add the hub of the Home Assistant add-on {addon}?"
       },
+      "zeroconf_confirm": {
+        "title": "zigbee-rs hub",
+        "description": "A zigbee-rs hub at {host} was found on the network. Add it with its link button (someone at the hub holds the button), or with its API token.",
+        "menu_options": {
+          "link": "Link with the hub's button",
+          "token": "Enter the API token"
+        }
+      },
+      "token": {
+        "title": "zigbee-rs hub",
+        "description": "API token of the hub at {host}: the hub console command `token`, or the hub's web UI.",
+        "data": {
+          "token": "[%key:common::config_flow::data::api_token%]"
+        },
+        "data_description": {
+          "token": "API token of the hub."
+        }
+      },
       "reauth_confirm": {
         "title": "[%key:common::config_flow::title::reauth%]",
         "description": "The hub at {host} refused the API token. Enter the current token (hub console: `token`).",
@@ -36,11 +55,20 @@
         }
       }
     },
+    "progress": {
+      "link": "Hold the hub's button now: {press}. The hub gives Home Assistant its API token when the button is held within a minute."
+    },
     "error": {
       "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
       "invalid_auth": "[%key:common::config_flow::error::invalid_auth%]",
       "unknown": "[%key:common::config_flow::error::unknown%]",
-      "unsupported_api": "The hub speaks a hub API this version of the integration does not support. Update the integration (HACS) to a version made for this hub."
+      "unsupported_api": "The hub speaks a hub API this version of the integration does not support. Update the integration (HACS) to a version made for this hub.",
+      "link_unsupported": "This hub has no link button (or its firmware is older than API 1.12). Enter its API token.",
+      "link_forbidden": "The hub gives its token by the button only to a device on its own subnet. Enter its API token.",
+      "link_timeout": "Nobody held the hub's button in time. Enter the API token (or add the hub again to use the button).",
+      "link_busy": "Home Assistant is waiting for this hub's button already. Enter the API token.",
+      "link_conflict": "Another device asked the hub for its token at the same time, so none gets it. Try again in a minute, or enter the API token.",
+      "link_failed": "The hub's button gave no token. Enter the API token."
     },
     "abort": {
       "already_configured": "[%key:common::config_flow::abort::already_configured_device%]",
@@ -51,7 +79,8 @@
       "invalid_auth": "[%key:common::config_flow::error::invalid_auth%]",
       "unknown": "[%key:common::config_flow::error::unknown%]",
       "invalid_discovery_info": "The add-on announced its hub without an address or a token.",
-      "not_ready": "The add-on's hub has not reported its coordinator: its radio is not up (see the add-on's log). Home Assistant offers the hub again when it starts next."
+      "not_ready": "The add-on's hub has not reported its coordinator: its radio is not up (see the add-on's log). Home Assistant offers the hub again when it starts next.",
+      "not_ipv4_address": "The hub was found by an IPv6 address only; add it by its IPv4 address."
     }
   },
   "options": {

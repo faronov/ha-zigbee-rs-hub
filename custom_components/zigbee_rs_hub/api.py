@@ -2,7 +2,8 @@
 
 One connection: `auth_required` → `auth` → `auth_ok`, then requests with
 client-chosen ids answered by `result` frames, and `event` frames for
-subscriptions (the first one is the snapshot).
+subscriptions (the first one is the snapshot). Without the token, the hub's
+link button gives it (`async_link`, API 1.12).
 """
 
 from __future__ import annotations
@@ -84,6 +85,21 @@ class UnsupportedApi(HubError):
         super().__init__(f"the hub speaks API {self.version}, this integration {self.supported}")
 
 
+class LinkError(HubError):
+    """The hub's link button gave no token.
+
+    `code` is the hub's (`unsupported`: no button, also a hub before API
+    1.12; `forbidden`: not from the hub's subnet; `timeout`: nobody held
+    the button in time; `busy`, `conflict`: another client asked too).
+    """
+
+    def __init__(self, code: str, message: str = "") -> None:
+        """Error with the hub's code and message."""
+        super().__init__(f"{code}: {message}" if message else code)
+        self.code = code
+        self.message = message
+
+
 class HubApiError(HubError):
     """A request failed on the hub (`success: false`)."""
 
@@ -120,6 +136,92 @@ def hub_url(host: str, port: int, path: str) -> str:
     if not path.startswith("/"):
         path = "/" + path
     return f"ws://{host}:{port}{path}"
+
+
+async def _read_frame(ws: aiohttp.ClientWebSocketResponse) -> dict[str, Any]:
+    """The next text frame, as an object; raises `CannotConnect`."""
+    msg = await ws.receive()
+    if msg.type in (
+        aiohttp.WSMsgType.CLOSE,
+        aiohttp.WSMsgType.CLOSED,
+        aiohttp.WSMsgType.CLOSING,
+    ):
+        raise CannotConnect("connection closed")
+    if msg.type == aiohttp.WSMsgType.ERROR:
+        raise CannotConnect(str(ws.exception()))
+    if msg.type != aiohttp.WSMsgType.TEXT:
+        raise CannotConnect(f"unexpected frame type {msg.type}")
+    try:
+        data = json.loads(msg.data)
+    except ValueError as err:
+        raise CannotConnect(f"invalid JSON: {err}") from err
+    if not isinstance(data, dict):
+        raise CannotConnect("frame is not an object")
+    return data
+
+
+# How much longer than the hub's window the link waits for its answer.
+LINK_SLACK = 10.0
+
+
+async def async_link(
+    session: aiohttp.ClientSession,
+    url: str,
+    on_waiting: Callable[[dict[str, Any]], None] | None = None,
+) -> str:
+    """The API token from the hub's link button (`hub/link/start`, API 1.12).
+
+    Asks before `auth`, then waits until someone holds the hub's button
+    (the hub's `window_s`). `on_waiting` gets the hub's `link` (`press`:
+    how, `window_s`) with `left_s` once the hub waits for this request.
+    Raises `LinkError` (`unsupported` when the hub announces no button) or
+    `CannotConnect`.
+    """
+    try:
+        ws = await session.ws_connect(
+            url,
+            timeout=aiohttp.ClientWSTimeout(ws_close=REQUEST_TIMEOUT),
+            max_msg_size=MAX_MESSAGE,
+        )
+    except (aiohttp.ClientError, TimeoutError, OSError) as err:
+        raise CannotConnect(str(err)) from err
+    try:
+        try:
+            async with asyncio.timeout(REQUEST_TIMEOUT):
+                first = await _read_frame(ws)
+        except TimeoutError as err:
+            raise CannotConnect("no auth_required") from err
+        if first.get("type") != "auth_required":
+            raise CannotConnect(f"unexpected first frame {first.get('type')}")
+        link = first.get("link")
+        if not isinstance(link, dict):
+            raise LinkError("unsupported", "the hub has no link button")
+        window = link.get("window_s")
+        window = float(window) if isinstance(window, int | float) and window > 0 else 60.0
+        await ws.send_str(json.dumps({"id": 1, "type": "hub/link/start"}))
+        async with asyncio.timeout(window + LINK_SLACK):
+            while True:
+                frame = await _read_frame(ws)
+                if frame.get("type") == "link_waiting" and frame.get("id") == 1:
+                    if on_waiting is not None:
+                        on_waiting({**link, "left_s": frame.get("left_s")})
+                    continue
+                if frame.get("type") != "result" or frame.get("id") != 1:
+                    continue
+                if frame.get("success"):
+                    token = (frame.get("result") or {}).get("token")
+                    if isinstance(token, str) and token:
+                        return token
+                    raise CannotConnect("the hub granted no token")
+                error = frame.get("error") or {}
+                raise LinkError(
+                    str(error.get("code") or "unknown"), str(error.get("message") or "")
+                )
+    except TimeoutError as err:
+        raise LinkError("timeout", "the hub did not answer within its window") from err
+    finally:
+        with contextlib.suppress(Exception):
+            await ws.close()
 
 
 class HubClient:
@@ -217,24 +319,7 @@ class HubClient:
 
     async def _receive(self) -> dict[str, Any]:
         assert self._ws is not None
-        msg = await self._ws.receive()
-        if msg.type in (
-            aiohttp.WSMsgType.CLOSE,
-            aiohttp.WSMsgType.CLOSED,
-            aiohttp.WSMsgType.CLOSING,
-        ):
-            raise CannotConnect("connection closed")
-        if msg.type == aiohttp.WSMsgType.ERROR:
-            raise CannotConnect(str(self._ws.exception()))
-        if msg.type != aiohttp.WSMsgType.TEXT:
-            raise CannotConnect(f"unexpected frame type {msg.type}")
-        try:
-            data = json.loads(msg.data)
-        except ValueError as err:
-            raise CannotConnect(f"invalid JSON: {err}") from err
-        if not isinstance(data, dict):
-            raise CannotConnect("frame is not an object")
-        return data
+        return await _read_frame(self._ws)
 
     async def _abort(self) -> None:
         if self._ws is not None:
