@@ -387,7 +387,7 @@
    "properties": {
     "code": {
      "type": "string",
-     "description": "Error code. Known: invalid_format, invalid_value, not_found, unsupported, busy, failed, no_space, timeout, unauthorized, verification_failed, registry_read_only, remove_failed, device_unavailable, network_required, invalid_state, not_delivered, zcl_status, cancelled, internal_error; a minor version may add codes"
+     "description": "Error code. Known: invalid_format, invalid_value, not_found, unsupported, busy, failed, no_space, timeout, unauthorized, verification_failed, registry_read_only, remove_failed, device_unavailable, network_required, invalid_state, not_delivered, zcl_status, cancelled, internal_error, insufficient_space (API 1.13: no room on the Linux hub's file system for a download or an upload, the message says how much is needed and available); a minor version may add codes"
     },
     "message": {
      "type": "string"
@@ -538,12 +538,74 @@
       "null"
      ]
     },
-    "busy": {}
+    "busy": {},
+    "method": {
+     "type": "string",
+     "description": "API 1.13: `linux`, the Linux hub's own binary (firmware/linux `selfupdate`); absent on the ESP hubs"
+    },
+    "allowed": {
+     "type": "boolean",
+     "description": "The Linux hub may replace its binary (`why_not` says why not)"
+    },
+    "why_not": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "online": {
+     "type": "boolean",
+     "description": "The Linux hub downloads releases itself (`firmware/check`, `firmware/update`)"
+    },
+    "unsigned_uploads": {
+     "type": "boolean"
+    },
+    "job": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "enum": [
+      "checking",
+      "downloading",
+      "failed",
+      null
+     ],
+     "description": "The Linux hub's own check or download, or its failure (`message`)"
+    },
+    "message": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "latest": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "description": "The release `firmware/check` found: `tag`, `version`, `newer`, `signature`, `notes_url`, `file`, `size`"
+    },
+    "asset": {
+     "type": "string"
+    },
+    "staged": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "backup": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
    },
    "required": [
     "state"
    ],
-   "description": "`firmware/status` of a hub that updates its other app slot (hub-app `selfupdate`)"
+   "description": "`firmware/status` of a hub that updates its other app slot (hub-app `selfupdate`), or of the Linux hub's binary (`method` linux, firmware/linux `selfupdate`)"
   },
   "group": {
    "type": "object",
@@ -903,6 +965,36 @@
    ],
    "description": "A network map (`network/topology`)"
   },
+  "updates": {
+   "type": "object",
+   "properties": {
+    "catalog": {
+     "type": "boolean"
+    },
+    "ota": {
+     "type": "string",
+     "enum": [
+      "store",
+      "stream",
+      "off"
+     ]
+    },
+    "ncp": {
+     "type": "string",
+     "enum": [
+      "online",
+      "manual",
+      "off"
+     ]
+    }
+   },
+   "required": [
+    "catalog",
+    "ncp",
+    "ota"
+   ],
+   "description": "What the Linux hub downloads and updates on its own (API 1.13)"
+  },
   "topic": {
    "description": "A subscription topic (`x-topics`: the build feature a topic needs)",
    "enum": [
@@ -1245,10 +1337,12 @@
       "entities/update",
       "firmware/abort",
       "firmware/begin",
+      "firmware/check",
       "firmware/chunk",
       "firmware/end",
       "firmware/safeboot",
       "firmware/status",
+      "firmware/update",
       "gp/bindings/create",
       "gp/bindings/delete",
       "gp/bindings/list",
@@ -1370,6 +1464,8 @@
       "subscribe",
       "tuya/send",
       "unsubscribe",
+      "updates/get",
+      "updates/set",
       "zcl/command",
       "zcl/configure_reporting",
       "zcl/discover",
@@ -2123,6 +2219,21 @@
      "if": {
       "properties": {
        "type": {
+        "const": "firmware/check"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "$ref": "#/$defs/requests/firmware~1check"
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
         "const": "firmware/chunk"
        }
       },
@@ -2177,6 +2288,21 @@
      },
      "then": {
       "$ref": "#/$defs/requests/firmware~1status"
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "firmware/update"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "$ref": "#/$defs/requests/firmware~1update"
      }
     },
     {
@@ -3998,6 +4124,36 @@
      "if": {
       "properties": {
        "type": {
+        "const": "updates/get"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "$ref": "#/$defs/requests/updates~1get"
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "updates/set"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "$ref": "#/$defs/requests/updates~1set"
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
         "const": "zcl/command"
        }
       },
@@ -5295,7 +5451,7 @@
     ]
    },
    "firmware/begin": {
-    "description": "Starts an upload of the hub's firmware",
+    "description": "Starts an upload of the hub's firmware (the Linux hub: `reinstall`, `downgrade`)",
     "type": "object",
     "properties": {
      "id": {
@@ -5304,6 +5460,12 @@
      },
      "type": {
       "const": "firmware/begin"
+     },
+     "downgrade": {
+      "type": "boolean"
+     },
+     "reinstall": {
+      "type": "boolean"
      },
      "release": {},
      "replace_stock": {
@@ -5321,6 +5483,29 @@
      "id",
      "type"
     ]
+   },
+   "firmware/check": {
+    "description": "The Linux hub checks a release of its own (the newest, or `tag`) in the background: `firmware/status` `latest`",
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "type": {
+      "const": "firmware/check"
+     },
+     "tag": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "type"
+    ],
+    "x-since": "1.13",
+    "x-feature": "firmware",
+    "x-provider": "platform"
    },
    "firmware/chunk": {
     "description": "A piece of the hub's firmware",
@@ -5411,6 +5596,38 @@
      "id",
      "type"
     ]
+   },
+   "firmware/update": {
+    "description": "The Linux hub downloads, checks and installs a release of its own (the newest, or `tag`), then restarts (`restart` false: it keeps running)",
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "type": {
+      "const": "firmware/update"
+     },
+     "downgrade": {
+      "type": "boolean"
+     },
+     "reinstall": {
+      "type": "boolean"
+     },
+     "restart": {
+      "type": "boolean"
+     },
+     "tag": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "type"
+    ],
+    "x-since": "1.13",
+    "x-feature": "firmware",
+    "x-provider": "platform"
    },
    "gp/bindings/create": {
     "description": "Binds a GP command to an action on a target",
@@ -8133,6 +8350,72 @@
     "additionalProperties": false,
     "x-provider": "engine"
    },
+   "updates/get": {
+    "description": "The Linux hub's update and download settings: `running`, `next` (after a restart), `fixed` (set in its configuration), `self_update`, `disk`",
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "type": {
+      "const": "updates/get"
+     }
+    },
+    "required": [
+     "id",
+     "type"
+    ],
+    "x-since": "1.13",
+    "x-feature": "updates",
+    "x-provider": "platform"
+   },
+   "updates/set": {
+    "description": "Changes the Linux hub's update settings for its next start (`preset`: default or small-flash)",
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "type": {
+      "const": "updates/set"
+     },
+     "catalog": {
+      "type": "boolean"
+     },
+     "ncp": {
+      "type": "string",
+      "enum": [
+       "online",
+       "manual",
+       "off"
+      ]
+     },
+     "ota": {
+      "type": "string",
+      "enum": [
+       "store",
+       "stream",
+       "off"
+      ]
+     },
+     "preset": {
+      "type": "string",
+      "enum": [
+       "default",
+       "small-flash"
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "type"
+    ],
+    "x-since": "1.13",
+    "x-feature": "updates",
+    "x-provider": "platform"
+   },
    "zcl/command": {
     "description": "Sends a cluster command (advanced images)",
     "type": "object",
@@ -8379,6 +8662,10 @@
      },
      "unavailable": {
       "type": "string"
+     },
+     "automatic_off": {
+      "type": "boolean",
+      "description": "Automatic updates are off by the hub's configuration (the Linux hub's `catalog_updates`)"
      }
     }
    },
@@ -8436,6 +8723,14 @@
      "$ref": "#/$defs/state"
     }
    },
+   "firmware/check": {
+    "type": "object",
+    "properties": {
+     "started": {
+      "type": "boolean"
+     }
+    }
+   },
    "firmware/status": {
     "anyOf": [
      {
@@ -8445,6 +8740,14 @@
       "$ref": "#/$defs/firmware_safeboot"
      }
     ]
+   },
+   "firmware/update": {
+    "type": "object",
+    "properties": {
+     "started": {
+      "type": "boolean"
+     }
+    }
    },
    "groups/list": {
     "type": "array",
@@ -8643,6 +8946,18 @@
      },
      "time_synced": {
       "type": "boolean"
+     },
+     "disk": {
+      "type": "object",
+      "description": "The Linux hub's data directory's file system: `total_kib`, `available_kib`, `reserve_kib`, `used_by_hub_kib`"
+     },
+     "updates": {
+      "type": "object",
+      "description": "The Linux hub's update settings in effect"
+     },
+     "firmware": {
+      "type": "object",
+      "description": "The hub's own update (`firmware/status`)"
      }
     }
    },
@@ -8835,6 +9150,36 @@
     },
     "required": [
      "seq"
+    ]
+   },
+   "updates/get": {
+    "type": "object",
+    "properties": {
+     "running": {
+      "$ref": "#/$defs/updates"
+     },
+     "next": {
+      "$ref": "#/$defs/updates"
+     },
+     "restart_required": {
+      "type": "boolean"
+     },
+     "fixed": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "self_update": {
+      "type": "object"
+     },
+     "disk": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "next",
+     "running"
     ]
    }
   },

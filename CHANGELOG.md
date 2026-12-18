@@ -10,6 +10,15 @@ the hub firmware each version needs.
 
 ## Unreleased
 
+- **The Linux hub's own update** (faronov/zigbee-rs-hub#369, hub
+  `self_update`): a hub whose `firmware/status` says `method: linux` is
+  offered the release's binary for its architecture
+  (`zigbee-rs-hub-<version>-linux-<arch>`), not a board of the manifest,
+  so no repair issue. With its own download (`online`) the hub is asked to
+  install the tag (`firmware/update`) and followed until it is back; a
+  build without HTTPS (MIPS) gets the binary uploaded with its signed
+  statement. The vendored hub API schema (`tests/fixtures/hub_api/main`)
+  has the hub's `firmware/update`, `updates/*` and `insufficient_space`.
 - **Hubs on the network are discovered** (zeroconf): a hub that advertises
   its API as `_zigbee-rs-hub._tcp` (the ESP hubs with
   faronov/zigbee-rs-hub#352; not the ZB-GW03) is listed under *Settings →

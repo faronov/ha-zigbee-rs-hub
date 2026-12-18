@@ -27,6 +27,16 @@ checks its SHA-256 against the manifest and `SHA256SUMS`; then:
   30-90 s). An image that never confirms itself makes the updater put the
   last good release back.
 
+- The Linux hub's own binary (a standalone install with `self_update`;
+  `firmware/status` `method: linux`, its `board` `linux-<arch>`): the
+  release's `zigbee-rs-hub-<version>-<board>` (an `extra_files` entry with
+  its statement in `image-signatures.json`, not a board of the manifest).
+  A hub that downloads releases itself (`online`) is asked to
+  (`firmware/update {tag}`: it checks the signed manifest and the binary's
+  statement with its own keys) and followed until it restarts; one that
+  does not (the MIPS builds) gets the binary uploaded with its statement
+  (`firmware/begin`, `chunk`, `end`, then `hub/reboot`).
+
 Hubs without the API (the S3 with the 0.4.x tables) get no entity.
 
 Signatures (faronov/zigbee-rs-hub docs/release-signing.md): the release's
@@ -139,6 +149,9 @@ CHECK_FIRST = 90.0
 CHECK_INTERVAL = timedelta(hours=12)
 # Largest files downloaded: a hub app slot, the MG24 image store.
 HUB_IMAGE_MAX = 8 * 1024 * 1024
+# The Linux hub's binary (some 5-6 MB), and how long its own download may take.
+LINUX_IMAGE_MAX = 64 * 1024 * 1024
+LINUX_DOWNLOAD = 900.0
 NCP_IMAGE_MAX = 1024 * 1024
 MANIFEST_MAX = 1024 * 1024
 # Decoded bytes per `firmware/chunk` and `ncp/update/chunk`.
@@ -1364,7 +1377,11 @@ class HubFirmwareUpdate(_FirmwareEntity):
             "image": self._family,
             "release_board": self._board_id if self._image is not None else None,
             "install_method": (
-                ("safeboot" if self._status.get("method") == "safeboot" else "slots")
+                (
+                    self._status["method"]
+                    if self._status.get("method") in ("safeboot", "linux")
+                    else "slots"
+                )
                 if self._status
                 else None
             ),
@@ -1428,6 +1445,9 @@ class HubFirmwareUpdate(_FirmwareEntity):
         if note := no_older(self.hub.url, rel, rel.version, installed):
             self._note = note
             return
+        if self._status.get("method") == "linux":
+            await self._check_linux(rel)
+            return
         build = system.get("build") if isinstance(system.get("build"), dict) else {}
         # The release's board id of this image (`firmware/status` `board`, hub 0.5.0 and
         # newer: the safeboot layouts' and the Dongle Max's); without it the image family,
@@ -1452,6 +1472,102 @@ class HubFirmwareUpdate(_FirmwareEntity):
         self._image = board["files"]["app"]
         self._board_id = board.get("id")
 
+    async def _check_linux(self, rel: Release) -> None:
+        """The Linux hub's binary in `rel`: by the hub's own download, or uploaded with its statement."""
+        status = self._status
+        board = status.get("board")
+        if not isinstance(board, str) or not board.startswith("linux-"):
+            self._note = f"the Linux hub names no architecture (board {board!r})"
+            return
+        if status.get("allowed") is False:
+            self._note = f"the hub does not update itself: {status.get('why_not')}"
+            return
+        name = f"zigbee-rs-hub-{rel.version}-{board}"
+        if status.get("online"):
+            if name not in rel.assets:
+                self._note = f"{rel.tag} has no {name}"
+                return
+            self._image = {"name": name, "linux": "online"}
+        else:
+            statement = await self.releases.statement(rel, "-", "extra", name)
+            if statement is None:
+                self._note = f"{rel.tag} has no signed statement of {name}"
+                return
+            fields = statement_fields(statement["statement"])
+            self._image = {
+                "name": name,
+                "linux": "upload",
+                "size": int(fields.get("size") or 0),
+                "sha256": fields.get("sha256"),
+                "statement": statement,
+            }
+        self._board_id = board
+
+    async def _install_linux(self, rel: Release, image: dict[str, Any], backup: bool) -> None:
+        """The Linux hub's binary: its own download (`firmware/update`) or an upload, then its restart."""
+        hub = self.hub
+        if backup:
+            await hub.backups.async_backup("before_hub_update")
+        data = None
+        if image["linux"] == "upload":
+            # A verified release: the statement's SHA-256 (checked with the keys) is the check.
+            data = await self.releases.fetch(
+                rel, image["name"], LINUX_IMAGE_MAX, image.get("sha256"), self._verified
+            )
+        self._begin_install()
+        try:
+            client = hub.client
+            if data is None:
+                await hub.async_request("firmware/update", tag=rel.tag)
+                deadline = time.monotonic() + LINUX_DOWNLOAD
+                while time.monotonic() < deadline:
+                    await asyncio.sleep(UPDATER_POLL)
+                    if hub.client is not client or not hub.connected:
+                        break
+                    try:
+                        st = await hub.async_request("firmware/status")
+                    except HomeAssistantError:
+                        break
+                    st = st if isinstance(st, dict) else {}
+                    if st.get("job") == "failed":
+                        raise HomeAssistantError(f"the hub's update failed: {st.get('message')}")
+                    if st.get("state") == "ready":
+                        break
+                    if isinstance(st.get("size"), int) and st["size"] > 0:
+                        self._progress(min(1.0, (st.get("written") or 0) / st["size"]))
+                else:
+                    raise HomeAssistantError("the hub's download did not finish")
+            else:
+                try:
+                    begin = await hub.async_request(
+                        "firmware/begin",
+                        size=len(data),
+                        sha256=hashlib.sha256(data).hexdigest(),
+                        release=image["statement"],
+                    )
+                    await upload(
+                        hub,
+                        "firmware",
+                        data,
+                        int((begin or {}).get("chunk") or CHUNK),
+                        self._progress,
+                    )
+                    await hub.async_request("firmware/end", timeout=END_TIMEOUT)
+                except BaseException:
+                    await _quiet(hub, "firmware/abort")
+                    raise
+                await hub.async_request("hub/reboot")
+            self._attr_update_percentage = None
+            self.async_write_ha_state()
+            await wait_for_restart(hub, client)
+            installed = hub_version(hub.info.get("name"))
+            if installed != rel.version:
+                raise HomeAssistantError(f"the hub came back with {installed}, not {rel.version}")
+        finally:
+            self._attr_in_progress = False
+            self._attr_update_percentage = None
+            self._apply()
+
     async def _download(self, rel: Release, image: dict[str, Any]) -> bytes:
         data = await self.releases.fetch(
             rel, image["name"], HUB_IMAGE_MAX, image.get("sha256"), self._verified
@@ -1474,6 +1590,9 @@ class HubFirmwareUpdate(_FirmwareEntity):
         hub = self.hub
         status = await hub.async_request("firmware/status")
         status = status if isinstance(status, dict) else {}
+        if status.get("method") == "linux" and image.get("linux"):
+            await self._install_linux(rel, image, backup)
+            return
         if status.get("method") == "safeboot":
             if backup:
                 await hub.backups.async_backup("before_hub_update")

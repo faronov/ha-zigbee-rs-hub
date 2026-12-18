@@ -174,6 +174,25 @@ class FakeMaintenance:
         }
         self.firmware["version"] = f"zrh-donglem-{version}"
 
+    def linux(self, version: str = "0.7.1", online: bool = True, arch: str = "x86_64") -> None:
+        """Make the fake a standalone Linux hub with its own update on (`self_update`):
+        `online`, it downloads releases itself (`firmware/update`); else (MIPS) uploads."""
+        self.maintenance = ["diagnostics", "backup", "restore", "firmware", "updates"]
+        self.hub.name = f"zigbee-rs-hub {version} (Linux)"
+        self.system = {"version": f"zigbee-rs-hub {version}", "mode": "linux"}
+        self.firmware = {
+            "method": "linux",
+            "version": version,
+            "running": "/usr/local/bin/zigbee-rs-hub",
+            "board": f"linux-{arch}",
+            "asset": f"zigbee-rs-hub-{version}-linux-{arch}",
+            "allowed": True,
+            "online": online,
+            "state": "idle",
+            "job": None,
+            "chunk": 4096,
+        }
+
     def s3_safeboot(self, version: str = "0.5.0", board: str = "thread-br-s3-hub-4mb-opi") -> None:
         """Make the fake a Thread BR S3 on the safeboot layout (its H2 updater too)."""
         self.maintenance = ["diagnostics", "backup", "restore", "firmware", "ncp_update"]
@@ -326,7 +345,10 @@ class FakeMaintenance:
         if self.firmware.get("state") == "ready":
             version = self.firmware.pop("ready_version")
             self.firmware |= {"version": version, "state": "idle"}
-            self.hub.name = f"zigbee-rs-hub {version.rsplit('-', 1)[1]} ({DONGLE_NAME})"
+            if self.firmware.get("method") == "linux":
+                self.hub.name = f"zigbee-rs-hub {version} (Linux)"
+            else:
+                self.hub.name = f"zigbee-rs-hub {version.rsplit('-', 1)[1]} ({DONGLE_NAME})"
         self._spawn(self.hub.drop())
 
     async def _restore(self, ws: web.WebSocketResponse, req: dict[str, Any], ok, err) -> None:
@@ -418,7 +440,7 @@ class FakeMaintenance:
                 status |= {"written": len(self.fw_upload), "size": self.fw_expect[0]}
             await ok(status)
         elif kind == "firmware/begin":
-            if fw["replaces_stock"] and req.get("replace_stock") is not True:
+            if fw.get("replaces_stock") and req.get("replace_stock") is not True:
                 await err("confirm_required", "writes over SONOFF's firmware: replace_stock")
                 return
             # The hub drops an unfinished upload.
@@ -426,7 +448,7 @@ class FakeMaintenance:
             self.fw_expect = (req["size"], req.get("sha256"))
             self._fw_chunks = 0
             fw["state"] = "uploading"
-            await ok({"target": fw["target"], "chunk": 4096})
+            await ok({"target": fw.get("target"), "chunk": 4096})
         elif kind == "firmware/chunk":
             self._fw_chunks += 1
             if self.fw_drop_at_chunk == self._fw_chunks - 1:
@@ -452,11 +474,19 @@ class FakeMaintenance:
                 return
             self.fw_written = data
             fw |= {"state": "ready", "ready_version": self.fw_image_version}
-            await ok({"version": self.fw_image_version, "target": fw["target"]})
+            await ok({"version": self.fw_image_version, "target": fw.get("target")})
         elif kind == "firmware/abort":
             self.fw_upload = None
             fw["state"] = "idle"
             await ok({})
+        elif kind == "firmware/update":
+            # The Linux hub's own download: checked, installed, then it restarts.
+            if fw.get("method") != "linux" or not fw.get("online"):
+                await err("unsupported", "no download of its own")
+                return
+            fw["job"] = "downloading"
+            await ok({"started": True})
+            self._spawn(self._linux_download(req["tag"]))
         elif kind == "firmware/safeboot":
             if fw.get("method") != "safeboot":
                 await err("unsupported", "no updater")
@@ -471,6 +501,12 @@ class FakeMaintenance:
                 "total": 0,
             }
             self._spawn(self.hub.drop())
+
+    async def _linux_download(self, tag: str) -> None:
+        await asyncio.sleep(0.05)
+        self.firmware |= {"job": None, "state": "ready", "ready_version": tag.removeprefix("hub-v")}
+        await asyncio.sleep(0.05)
+        self._rebooted()
 
     async def _ncp(self, kind: str, req: dict[str, Any], ok, err) -> None:
         if kind == "ncp/update/status":
