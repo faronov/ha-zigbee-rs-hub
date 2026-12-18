@@ -1,5 +1,5 @@
 [English](README.md) | **Русский**
-<!-- source: README.md sha256:ff83fdc36d3f -->
+<!-- source: README.md sha256:4f2c644dec16 -->
 
 # zigbee-rs hub для Home Assistant
 
