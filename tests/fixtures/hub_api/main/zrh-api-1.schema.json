@@ -459,6 +459,88 @@
     "offline_s": {
      "type": "integer",
      "minimum": 0
+    },
+    "updater": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "state": {
+       "type": "string",
+       "enum": [
+        "ok",
+        "installing",
+        "broken"
+       ],
+       "description": "`installing`: `factory` being written; `broken`: an install did not finish (or no updater image): nothing starts the updater, app updates are refused, the hub runs on"
+      },
+      "message": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "install": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "pass": {
+         "type": "string",
+         "enum": [
+          "verify",
+          "write"
+         ]
+        },
+        "done": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "total": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "version": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "release": {
+         "type": "string"
+        },
+        "keys": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "done",
+        "pass",
+        "total"
+       ]
+      },
+      "chunk": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "passes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "factory_size": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "state"
+     ],
+     "description": "API 1.14: the updater itself and its install through `firmware/updater/*` (docs/safeboot.md, \"Updating the updater\")"
     }
    },
    "required": [
@@ -1378,6 +1460,10 @@
       "firmware/safeboot",
       "firmware/status",
       "firmware/update",
+      "firmware/updater/abort",
+      "firmware/updater/begin",
+      "firmware/updater/chunk",
+      "firmware/updater/end",
       "gp/bindings/create",
       "gp/bindings/delete",
       "gp/bindings/list",
@@ -2338,6 +2424,66 @@
      },
      "then": {
       "$ref": "#/$defs/requests/firmware~1update"
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "firmware/updater/abort"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "$ref": "#/$defs/requests/firmware~1updater~1abort"
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "firmware/updater/begin"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "$ref": "#/$defs/requests/firmware~1updater~1begin"
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "firmware/updater/chunk"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "$ref": "#/$defs/requests/firmware~1updater~1chunk"
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "firmware/updater/end"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "$ref": "#/$defs/requests/firmware~1updater~1end"
      }
     },
     {
@@ -5664,6 +5810,146 @@
     "x-feature": "firmware",
     "x-provider": "platform"
    },
+   "firmware/updater/abort": {
+    "description": "Drops this client's updater install (the updater is broken if its second pass had begun); another client's is refused",
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "type": {
+      "const": "firmware/updater/abort"
+     },
+     "install": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "begin's `install`"
+     }
+    },
+    "required": [
+     "id",
+     "type",
+     "install"
+    ],
+    "x-since": "1.14",
+    "x-provider": "platform"
+   },
+   "firmware/updater/begin": {
+    "description": "Starts an install of the updater itself (safeboot layouts, a confirmed hub): the release statement of the board's updater file (`image-signatures.json`, role `safeboot`), checked against the hub's release keys; the file then goes up twice (`pass` verify, then write). Refused (`busy`) while another client's install runs",
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "type": {
+      "const": "firmware/updater/begin"
+     },
+     "release": {
+      "type": "object",
+      "properties": {
+       "statement": {
+        "type": "string",
+        "description": "The file's statement text (`zigbee-rs-release-image 1` …)"
+       },
+       "signature": {
+        "anyOf": [
+         {
+          "type": "object"
+         },
+         {
+          "type": "string"
+         }
+        ],
+        "description": "Its detached signature object (`alg`, `key_id`, `signature`), or that object as text"
+       }
+      },
+      "required": [
+       "signature",
+       "statement"
+      ],
+      "description": "The file's entry of the release's `image-signatures.json`"
+     },
+     "sha256": {
+      "type": "string",
+      "description": "The file's SHA-256 (hex), if known: it must be the statement's"
+     },
+     "size": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The file's size"
+     }
+    },
+    "required": [
+     "id",
+     "type",
+     "release",
+     "size"
+    ],
+    "x-since": "1.14",
+    "x-provider": "platform"
+   },
+   "firmware/updater/chunk": {
+    "description": "A piece of the updater file: in order, 4096 B each but the last (the second pass sends the same pieces)",
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "type": {
+      "const": "firmware/updater/chunk"
+     },
+     "data": {
+      "type": "string",
+      "description": "Base64"
+     },
+     "install": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "begin's `install`"
+     },
+     "offset": {
+      "type": "integer",
+      "minimum": 0
+     }
+    },
+    "required": [
+     "id",
+     "type",
+     "data",
+     "install",
+     "offset"
+    ],
+    "x-since": "1.14",
+    "x-provider": "platform"
+   },
+   "firmware/updater/end": {
+    "description": "Ends a pass: the first checks the file against its statement (`pass` write: send it again), the second writes the first sector and reads the updater back (`installed`)",
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "type": {
+      "const": "firmware/updater/end"
+     },
+     "install": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "begin's `install`"
+     }
+    },
+    "required": [
+     "id",
+     "type",
+     "install"
+    ],
+    "x-since": "1.14",
+    "x-provider": "platform"
+   },
    "gp/bindings/create": {
     "description": "Binds a GP command to an action on a target",
     "type": "object",
@@ -6660,7 +6946,7 @@
     ]
    },
    "matter/config/set": {
-    "description": "Matter bridge settings",
+    "description": "Matter bridge settings (applied at the next start)",
     "type": "object",
     "properties": {
      "id": {
@@ -6669,6 +6955,9 @@
      },
      "type": {
       "const": "matter/config/set"
+     },
+     "enabled": {
+      "type": "boolean"
      }
     },
     "required": [
@@ -8783,6 +9072,43 @@
       "type": "boolean"
      }
     }
+   },
+   "firmware/updater/begin": {
+    "type": "object",
+    "properties": {
+     "install": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "This install's id: `chunk`, `end` and `abort` name it"
+     },
+     "chunk": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "pass": {
+      "type": "string",
+      "enum": [
+       "verify"
+      ]
+     },
+     "release": {
+      "type": "string"
+     },
+     "key_id": {
+      "type": "string"
+     },
+     "current": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "chunk",
+     "install",
+     "pass"
+    ]
    },
    "groups/list": {
     "type": "array",
