@@ -174,6 +174,17 @@ has, and the integration maps them 1:1 onto HA platforms.
   0.6.0 lists no `maintenance` until its NCP session is up, so the entity
   comes when the hub answers `firmware/status` or announces the list
   (`hub_updated`).
+  A standalone **Linux hub** with its own update on (zigbee-rs-hub
+  `self_update`; `firmware/status` `method: linux`, `board`
+  `linux-<arch>`) is offered the release's `zigbee-rs-hub-<version>-linux-<arch>`
+  binary (not a board of the manifest: no repair issue). A hub that
+  downloads releases itself (`online`) is asked to install the tag
+  (`firmware/update`: it checks the signed manifest and the binary's
+  statement with its own keys) and followed until it is back with the new
+  version; one that does not (the MIPS builds) gets the binary uploaded
+  with its signed statement (`firmware/begin` … `end`, then `hub/reboot`).
+  A Linux hub without its own update (a package, the container, the
+  add-on) lists no `firmware` and gets no entity.
   **Where to find it**: Home Assistant lists an update entity in
   *Settings › Updates* only while it offers an update. Otherwise it is on
   the hub's device page (*Settings › Devices & services › zigbee-rs hub*,

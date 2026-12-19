@@ -1562,3 +1562,93 @@ async def test_pre_releases_filling_the_page_fall_back_to_the_latest_release(
     assert st.state == STATE_OFF
     assert st.attributes["update_check"] == f"No hub-v* release of {HUB_REPO}"
     await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+LINUX_BIN = b"\x7fELF" + bytes(range(256)) * 40
+
+
+async def test_a_linux_hub_downloads_its_own_release(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    github: FakeGithub,
+) -> None:
+    """The Linux hub with its own download: asked for the release by its tag, followed until it is back."""
+    fake_hub.maint.linux("0.7.1")
+    github.add(
+        HUB_REPO,
+        "hub-v0.7.2",
+        {
+            "release-manifest.json": json.dumps(hub_manifest("0.7.2", APP)).encode(),
+            "zigbee-rs-hub-0.7.2-linux-x86_64": LINUX_BIN,
+        },
+    )
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_ON, "0.7.2")
+    assert "zigbee-rs-hub-0.7.2-linux-x86_64" in st.attributes["release_summary"]
+    assert st.attributes["install_method"] == "linux"
+    # Not a board of the manifest: no repair issue for it.
+    assert (
+        ir.async_get(hass).async_get_issue(
+            DOMAIN, firmware.board_issue_id(config_entry.runtime_data)
+        )
+        is None
+    )
+    await _install(hass, entity_id)
+    assert [c["tag"] for c in fake_hub.calls("firmware/update")] == ["hub-v0.7.2"]
+    assert not fake_hub.calls("firmware/begin")
+    st = hass.states.get(entity_id)
+    assert (st.state, st.attributes["installed_version"]) == (STATE_OFF, "0.7.2")
+    assert "get hub-v0.7.2/zigbee-rs-hub-0.7.2-linux-x86_64" not in github.requests
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_a_linux_hub_without_https_gets_the_binary_uploaded_with_its_statement(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    github: FakeGithub,
+    release_keys: tuple[Ed25519PrivateKey, Ed25519PrivateKey],
+) -> None:
+    """A MIPS build downloads nothing: Home Assistant uploads the release's binary and its statement."""
+    current, _ = release_keys
+    fake_hub.maint.linux("0.7.1", online=False, arch="mipsel")
+    fake_hub.maint.fw_image_version = "0.7.2"
+    name = "zigbee-rs-hub-0.7.2-linux-mipsel"
+    raw = json.dumps(hub_manifest("0.7.2", APP) | {"repository": HUB_REPO}).encode()
+    text = _statement(HUB_REPO, "hub-v0.7.2", "-", "extra", name, LINUX_BIN)
+    images = {
+        "format": 1,
+        "images": [
+            {
+                "board": "-",
+                "role": "extra",
+                "name": name,
+                "statement": text,
+                "signature": _sign(current, text.encode()),
+            }
+        ],
+    }
+    github.add(
+        HUB_REPO,
+        "hub-v0.7.2",
+        {
+            "release-manifest.json": raw,
+            "release-manifest.json.sig": json.dumps(_sign(current, raw)).encode(),
+            "image-signatures.json": json.dumps(images).encode(),
+            name: LINUX_BIN,
+        },
+    )
+    await _setup(hass, config_entry)
+    entity_id = _entity(hass, config_entry, "hub_firmware")
+    st = await _check(hass, entity_id)
+    assert (st.state, st.attributes["latest_version"]) == (STATE_ON, "0.7.2")
+    await _install(hass, entity_id)
+    assert fake_hub.maint.fw_written == LINUX_BIN
+    begin = fake_hub.calls("firmware/begin")[0]
+    assert begin["release"]["statement"] == text
+    assert fake_hub.maint.reboots == 1
+    assert hass.states.get(entity_id).attributes["installed_version"] == "0.7.2"
+    await hass.config_entries.async_unload(config_entry.entry_id)
