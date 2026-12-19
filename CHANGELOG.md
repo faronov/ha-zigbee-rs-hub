@@ -10,6 +10,17 @@ the hub firmware each version needs.
 
 ## Unreleased
 
+## 0.13.0 (2026-12-19)
+
+For hub 0.7.2 (API 1.15; [zigbee-rs-hub 0.7.2](https://github.com/faronov/zigbee-rs-hub/releases/tag/hub-v0.7.2)).
+This version discovers the ESP hubs on the LAN (zeroconf) and adds them
+with the hub's link button. It updates the Linux hub's own binary and
+uploads an H2 radio's whole image set. Errors show the hub's hint, and the
+repair issue lists only the devices generic support does not cover. A hub
+after 0.7.1 installs its updater itself, and the repairs say so. Older
+hubs work as before; what is new needs the API version named in each
+entry.
+
 - **The Linux hub's own update** (faronov/zigbee-rs-hub#369, hub
   `self_update`): a hub whose `firmware/status` says `method: linux` is
   offered the release's binary for its architecture
@@ -67,7 +78,7 @@ the hub firmware each version needs.
   these repairs follow the hub while GitHub cannot be reached. Older hubs:
   unchanged.
 - Tests: the integration is checked against the hub's WebSocket API
-  schema and a recorded hub session, for hub 0.7.1 and the hub's main
+  schema and a recorded hub session, for hub 0.7.2 and the hub's main
   (`tests/test_api_compat.py`; README, *API compatibility*). The fake hub
   also checks every request of every test against the schema. No change
   to the integration.
