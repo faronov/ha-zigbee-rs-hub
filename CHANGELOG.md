@@ -48,6 +48,15 @@ the hub firmware each version needs.
   of the default title made from its IP address (also one of an earlier
   address); a default title follows a new address set by reconfiguring or
   by discovery.
+- **The hub's updater install (hub API 1.14)**: while a hub after 0.7.1
+  rewrites its updater (`firmware/status` `updater.state` `installing`, its
+  keys `unknown`) no "updater cannot check release signatures" repair is
+  raised; an install cut short (`broken`) raises **its updater is broken**,
+  pointing at the hub's Settings › Firmware, and goes once the updater is
+  whole again. The keyless repair now names that online install for hubs
+  after 0.7.1. The hub's state is read before the release lookup, so
+  these repairs follow the hub while GitHub cannot be reached. Older hubs:
+  unchanged.
 - Tests: the integration is checked against the hub's WebSocket API
   schema and a recorded hub session, for hub 0.7.1 and the hub's main
   (`tests/test_api_compat.py`; README, *API compatibility*). The fake hub

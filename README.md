@@ -205,7 +205,12 @@ has, and the integration maps them 1:1 onto HA platforms.
   path stays a local upload (the hub says `unauthenticated`). A hub whose
   updater cannot check signatures (`firmware/status` `trust`; the
   `zrh-safeboot` 0.1.x of hub 0.5.0 and 0.6.0, and of builds before the
-  keys) gets a repair issue explaining the one USB reflash that fixes it.
+  keys) gets a repair issue explaining the reflash that fixes it (a hub
+  after 0.7.1 installs the signed updater itself: Settings › Firmware in
+  its web UI; older hubs over USB). Such a hub reports its updater's own
+  install (`firmware/status` `updater`, API 1.14): while the updater is
+  written its keys are `unknown` and no issue is raised; an install cut
+  short raises **its updater is broken**, which the next install ends.
 - **Radio firmware** (`update`, on the hub device) on hubs with the NCP
   updater (`ncp_update` in `maintenance`: the SONOFF Dongle Max's MG24
   through its Gecko bootloader, hub firmware 0.4.2 or newer; the Thread BR

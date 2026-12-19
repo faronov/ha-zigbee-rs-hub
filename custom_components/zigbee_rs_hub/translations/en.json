@@ -820,11 +820,15 @@
     },
     "updater_keyless": {
       "title": "{hub}: its updater cannot check release signatures",
-      "description": "The updater of {hub} ({updater}, board {board}) was built before releases were signed: it installs hub releases without checking their signature (`unchecked`). An updater is never replaced by an online update; only a USB reflash gives it the release key.\n\nReflash only the updater once, from a signed release, keeping the hub's settings and network: `esptool --chip {chip} -p PORT write-flash {offset} {file}` (no erase). On the Thread BR board the web flasher's **Update** (not Erase) does the same; the web flasher installs the other boards (HMG-01 Plus, Zigbee Bridge Pro, AVATTO GW90-TI, eWeLink ZB-GW03, ZBBridge-PR2) only with an erase, which loses settings and network. Home Assistant itself only installs releases whose signature it verifies, and uploads keep working meanwhile.\n\nThis issue goes once the hub reports a keyed updater (a hub on 0.6.0 or earlier reports none: update it too)."
+      "description": "The updater of {hub} ({updater}, board {board}) was built before releases were signed: it installs hub releases without checking their signature (`unchecked`). Only a new updater gives it the release key: a hub after 0.7.1 installs the signed release's updater itself (its web UI, Settings › Firmware › **Upload firmware file** with the release's `zrh-safeboot-…` file); on older hubs, a USB reflash.\n\nReflash only the updater once, from a signed release, keeping the hub's settings and network: `esptool --chip {chip} -p PORT write-flash {offset} {file}` (no erase). On the Thread BR board the web flasher's **Update** (not Erase) does the same; the web flasher installs the other boards (HMG-01 Plus, Zigbee Bridge Pro, AVATTO GW90-TI, eWeLink ZB-GW03, ZBBridge-PR2) only with an erase, which loses settings and network. Home Assistant itself only installs releases whose signature it verifies, and uploads keep working meanwhile.\n\nThis issue goes once the hub reports a keyed updater (a hub on 0.6.0 or earlier reports none: update it too)."
     },
     "updater_other_keys": {
       "title": "{hub}: its updater trusts other release keys",
       "description": "The updater of {hub} ({updater}, board {board}) checks signatures with release keys that this hub firmware no longer has (a key rotation after it was installed): it would refuse online installs signed with the new key. Reflash only the updater over USB from a current signed release: `esptool --chip {chip} -p PORT write-flash {offset} {file}` (no erase; on the Thread BR board also the web flasher's **Update**, not Erase).\n\nThis issue goes once the hub reports a keyed updater."
+    },
+    "updater_broken": {
+      "title": "{hub}: its updater is broken",
+      "description": "An install of the updater of {hub} (board {board}) did not finish: {message}\n\nThe hub runs on, but refuses firmware updates and never starts the updater until it is installed again. Open the hub's web UI, Settings › Firmware: **Upload firmware file** with the signed release's updater for this board (`zrh-safeboot-…`, from the release page; the hub checks it before it writes anything). This issue goes once the hub reports its updater whole again."
     }
   },
   "exceptions": {

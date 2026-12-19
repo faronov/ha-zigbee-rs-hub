@@ -120,6 +120,7 @@ SIGNATURE = "release-manifest.json.sig"
 IMAGES = "image-signatures.json"
 SUMS = "SHA256SUMS"
 SIGNING_DOC = "https://github.com/faronov/zigbee-rs-hub/blob/main/docs/release-signing.md"
+SAFEBOOT_DOC = "https://github.com/faronov/zigbee-rs-hub/blob/main/docs/safeboot.md"
 SIG_MAX = 4096
 API_HEADERS = {
     "Accept": "application/vnd.github+json",
@@ -1044,16 +1045,29 @@ async def _restored(hub: ZigbeeRsHub) -> dict[str, Any]:
 
 
 def updater_trust(status: dict[str, Any]) -> str | None:
-    """`keyed`, `keyless` or `other_keys` for a hub on the safeboot layout; `None` otherwise.
+    """`keyed`, `keyless`, `other_keys` or `unknown` for a hub on the safeboot layout; `None` otherwise.
 
     A hub that reports no `trust` (0.6.0 and earlier) runs a 0.1.x updater, which has no key.
+    `unknown` (API 1.14): the updater is being installed or broken, its keys cannot be read now.
     """
     if status.get("method") != "safeboot":
         return None
     trust = status.get("trust")
-    if isinstance(trust, dict) and trust.get("updater") in ("keyed", "keyless", "other_keys"):
+    if isinstance(trust, dict) and trust.get("updater") in (
+        "keyed",
+        "keyless",
+        "other_keys",
+        "unknown",
+    ):
         return trust["updater"]
     return "keyless"
+
+
+def updater_state(status: dict[str, Any]) -> str | None:
+    """`firmware/status` `updater.state` (API 1.14: `ok`, `installing`, `broken`); `None` before."""
+    updater = status.get("updater")
+    state = updater.get("state") if isinstance(updater, dict) else None
+    return state if isinstance(state, str) else None
 
 
 # The updater's file suffix, chip and `factory` offset per release board (zigbee-rs-hub
@@ -1079,13 +1093,37 @@ def updater_reflash(board: str) -> dict[str, str]:
 
 @callback
 def updater_issue(hass: HomeAssistant, hub: ZigbeeRsHub, status: dict[str, Any]) -> None:
-    """A repair issue while the hub's updater cannot check release signatures.
+    """A repair issue while the hub's updater cannot check release signatures, or is broken.
 
-    Only a USB reflash of the updater changes that; the issue goes once it can.
+    A hub after 0.7.1 reports its updater's install (`updater.state`): while it
+    is written (`installing`) its keys are not known and nothing is raised; an
+    install cut short (`broken`) raises its own issue, which the next install
+    from Settings > Firmware ends. Otherwise only a reflash (USB, or the hub's
+    install of the updater) changes a keyless one; the issue goes once it can.
     """
     issue_id = f"updater_keyless_{hub.entry.entry_id}"
+    broken_id = f"updater_broken_{hub.entry.entry_id}"
+    install = updater_state(status)
+    if install == "broken":
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            broken_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key="updater_broken",
+            translation_placeholders={
+                "hub": hub.entry.title,
+                "board": str(status.get("board") or "unknown"),
+                "message": str((status.get("updater") or {}).get("message") or ""),
+            },
+            learn_more_url=f"{SAFEBOOT_DOC}#updating-the-updater",
+        )
+        return
+    ir.async_delete_issue(hass, DOMAIN, broken_id)
     state = updater_trust(status)
-    if state in (None, "keyed"):
+    if install == "installing" or state in (None, "keyed", "unknown"):
         ir.async_delete_issue(hass, DOMAIN, issue_id)
         return
     ir.async_create_issue(
@@ -1362,9 +1400,9 @@ class HubFirmwareUpdate(_FirmwareEntity):
 
     async def _check(self, force: bool) -> None:
         self._note = None
-        rel = await self.releases.latest(force)
-        self._release = rel
         self._image = None
+        # The hub's own state first: its updater's repairs follow it even while
+        # GitHub cannot be reached (the release lookup below may fail).
         # hub/system carries firmware/status (and the PSRAM variant); a hub that
         # cannot answer it still answers firmware/status.
         try:
@@ -1379,6 +1417,8 @@ class HubFirmwareUpdate(_FirmwareEntity):
         self._status = status if isinstance(status, dict) else {}
         updater_issue(self.hass, self.hub, self._status)
         self._family = image_family(self._status.get("version") or system.get("version"))
+        rel = await self.releases.latest(force)
+        self._release = rel
         if rel is None:
             self._note = f"No {HUB_TAG_PREFIX}* release of {HUB_REPOSITORY}"
             return
