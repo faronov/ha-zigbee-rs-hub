@@ -382,9 +382,15 @@ has, and the integration maps them 1:1 onto HA platforms.
   `emergency`, `police_panic`, `fire_panic`, `emergency_panic`),
   `exit_delay`, `entry_delay` (s) and `delay_ends` (when the running delay
   ends). It is read on every connection (`alarm/get`) and follows the hub's
-  `alarm_panel` events; nothing is polled. The hub checks the code as for a
+  `alarm_panel` events; nothing is polled. Until the read of a connection
+  succeeds the entity is unavailable (never the state from before the
+  hub was away), and a failed read is asked again, less often each time,
+  while the connection lasts; an answer older than an event that came
+  after its request is dropped. The hub checks the code as for a
   keypad: disarming needs it, arming too when *Arming needs the code* is on
-  (HA's `code_arm_required`); a wrong one changes nothing. HA asks for it
+  (HA's `code_arm_required`); a wrong one changes nothing. In alarm or its
+  entry delay arming is refused (not ready, as a keypad's Arm), also on
+  hub 0.7.3, whose `alarm/set` would arm: disarming ends them. HA asks for it
   as text (the hub's code is 1 to 16 characters). **Trigger** goes through
   the hub's entry delay (`pending`), as HA's manual panel does; the panel
   does not trigger on sensors by itself: an automation triggers it. The
@@ -394,7 +400,8 @@ has, and the integration maps them 1:1 onto HA platforms.
   password: the hub never returns it, and Home Assistant keeps it nowhere
   (not in the entry, an entity's state or attributes, the diagnostics or
   the log); it goes to the hub with the request that needs it. Disabling
-  the panel or removing its code removes the entity. Bypassing zones is not
+  the panel or removing its code removes the entity (only on the hub's
+  answer, not when a read fails). Bypassing zones is not
   offered: the hub's panel does not support it (it answers every zone Not
   Allowed). Hubs before API 1.16: no entity and no option.
 - Option **Sync the hub time zone from Home Assistant** (on for entries

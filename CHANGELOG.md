@@ -20,10 +20,18 @@ before.
   `alarm` (why it is in alarm: burglar, fire, emergency, police / fire /
   emergency panic), `exit_delay`, `entry_delay` and `delay_ends`. It is
   read with `alarm/get` on every connection and follows the hub's
-  `alarm_panel` events (no polling). The hub checks the code as for a
+  `alarm_panel` events (no polling). A read that fails (a timeout, the
+  connection up) leaves the panel unknown: the entity is unavailable, not
+  removed and not shown as it was before the hub was away, and the read is
+  repeated (5 s, doubling up to 5 min) while the connection lasts. An
+  answer is dropped when an `alarm_panel` event came after its request
+  (the event is as new or newer). The hub checks the code as for a
   keypad: disarming needs it, arming too with the panel's
   `arm_requires_code` (`code_arm_required`); the code is text (1 to 16
-  characters, `code_format: text`), a wrong one changes nothing. Trigger
+  characters, `code_format: text`), a wrong one changes nothing. Arming
+  in alarm or its entry delay is refused before any request, as a
+  keypad's Arm is (hub 0.7.3's `alarm/set` would cancel them without the
+  code; faronov/zigbee-rs-hub#411 refuses it on the hub too). Trigger
   goes through the hub's entry delay (`pending`), as HA's manual panel
   does. The panel is set up in the entry's options (*Configure* → *Alarm
   panel*, `alarm/config`): enabled, its code, whether arming needs it, the

@@ -903,6 +903,9 @@
     },
     "alarm_not_enabled": {
       "message": "The alarm panel of {hub} is disabled: enable it in the integration's options (Configure → Alarm panel)."
+    },
+    "alarm_not_ready": {
+      "message": "The alarm panel is in alarm or its entry delay: disarm it with the code first."
     }
   },
   "services": {

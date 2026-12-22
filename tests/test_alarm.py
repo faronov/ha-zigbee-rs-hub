@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 
 import pytest
@@ -10,10 +12,11 @@ from pytest_homeassistant_custom_component.common import (
     async_capture_events,
 )
 
+from custom_components.zigbee_rs_hub import alarm
 from custom_components.zigbee_rs_hub.const import DOMAIN
 from custom_components.zigbee_rs_hub.diagnostics import async_get_config_entry_diagnostics
 from homeassistant.components.alarm_control_panel import AlarmControlPanelState
-from homeassistant.const import ATTR_CODE, ATTR_ENTITY_ID, EVENT_CALL_SERVICE
+from homeassistant.const import ATTR_CODE, ATTR_ENTITY_ID, EVENT_CALL_SERVICE, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -311,3 +314,139 @@ async def test_alarm_set_on_a_disabled_panel_says_so(
     with pytest.raises(HomeAssistantError) as err:
         await call(hass, "alarm_arm_away", entity_id)
     assert err.value.translation_key == "alarm_not_enabled"
+
+
+@pytest.fixture
+def quick_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`alarm/get` times out and is asked again within a test's patience."""
+    monkeypatch.setattr(alarm, "READ_TIMEOUT", 0.2, raising=False)
+    monkeypatch.setattr(alarm, "RETRY_MIN", 0.5, raising=False)
+
+
+async def test_a_failed_read_at_setup_keeps_the_entity_and_recovers(
+    hass: HomeAssistant, panel_hub: FakeHub, config_entry: MockConfigEntry, quick_reads: None
+) -> None:
+    """`alarm/get` timed out (the connection up): unknown, not disabled."""
+    config_entry.add_to_hass(hass)
+    reg = er.async_get(hass)
+    entity_id = reg.async_get_or_create(
+        "alarm_control_panel",
+        DOMAIN,
+        f"{config_entry.entry_id}_alarm_panel",
+        config_entry=config_entry,
+    ).entity_id
+    panel_hub.alarm_silent = 1
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert panel_id(hass, config_entry) == entity_id
+    assert hass.states.get(entity_id).state == STATE_UNAVAILABLE
+    # Asked again: the panel's state.
+    await wait_for(hass, lambda: hass.states.get(entity_id).state == "disarmed")
+    assert len(panel_hub.calls("alarm/get")) == 2
+    assert panel_id(hass, config_entry) == entity_id
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_a_failed_read_on_reconnect_shows_unavailable_then_the_fresh_state(
+    hass: HomeAssistant, panel_hub: FakeHub, setup_entry: MockConfigEntry, quick_reads: None
+) -> None:
+    """Disarmed by a keypad while Home Assistant was away: never shown armed meanwhile."""
+    entity_id = panel_id(hass, setup_entry)
+    await panel_hub.push_alarm(state="armed_away")
+    await wait_for(hass, lambda: hass.states.get(entity_id).state == "armed_away")
+    states: list[str] = []
+    hass.bus.async_listen(
+        "state_changed",
+        lambda e: (
+            states.append(e.data["new_state"].state) if e.data["entity_id"] == entity_id else None
+        ),
+    )
+    panel_hub.alarm_silent = 1
+    panel_hub.alarm.panel["state"] = "disarmed"
+    await panel_hub.drop()
+    await wait_for(hass, lambda: len(panel_hub.calls("alarm/get")) == 2)
+    await wait_for(hass, lambda: hass.states.get(entity_id).state == "disarmed")
+    assert len(panel_hub.calls("alarm/get")) == 3
+    assert states[-1] == "disarmed"
+    assert "armed_away" not in states, states
+    assert STATE_UNAVAILABLE in states
+
+
+@pytest.mark.parametrize("refuses", [False, True], ids=["hub-0.7.3", "later-hubs"])
+async def test_arming_is_refused_in_alarm_or_its_entry_delay(
+    hass: HomeAssistant, panel_hub: FakeHub, setup_entry: MockConfigEntry, refuses: bool
+) -> None:
+    """As a keypad's Arm (not ready): not even asked of the hub; disarming gets out."""
+    panel_hub.alarm.refuses_not_ready = refuses
+    entity_id = panel_id(hass, setup_entry)
+    for state in ("pending", "triggered"):
+        await panel_hub.push_alarm(state=state)
+        await wait_for(hass, lambda s=state: hass.states.get(entity_id).state == s)
+        for service in ("alarm_arm_away", "alarm_arm_home", "alarm_arm_night"):
+            with pytest.raises(ServiceValidationError) as err:
+                await call(hass, service, entity_id, CODE)
+            assert err.value.translation_key == "alarm_not_ready"
+    assert [r["type"] for r in alarm_requests(panel_hub)] == ["alarm/get"]
+    assert panel_hub.alarm.panel["state"] == "triggered"
+    await call(hass, "alarm_disarm", entity_id, CODE)
+    await call(hass, "alarm_arm_away", entity_id)
+    assert hass.states.get(entity_id).state == AlarmControlPanelState.ARMED_AWAY
+
+
+async def test_the_hubs_not_ready_is_explained(
+    hass: HomeAssistant, panel_hub: FakeHub, setup_entry: MockConfigEntry
+) -> None:
+    """In alarm on the hub before its event arrived: the hub's refusal (after 0.7.3)."""
+    entity_id = panel_id(hass, setup_entry)
+    panel_hub.alarm.panel["state"] = "triggered"
+    with pytest.raises(ServiceValidationError) as err:
+        await call(hass, "alarm_arm_away", entity_id)
+    assert err.value.translation_key == "alarm_not_ready"
+
+
+async def test_an_answer_older_than_an_event_is_dropped(
+    hass: HomeAssistant, panel_hub: FakeHub, setup_entry: MockConfigEntry
+) -> None:
+    """`alarm/get`'s answer read before a newer `alarm_panel` event, applied after it."""
+    entity_id = panel_id(hass, setup_entry)
+    hub = setup_entry.runtime_data
+    client = hub.client
+    ws = client._ws
+    send = ws.send_str
+    held: asyncio.Future[int] = asyncio.get_running_loop().create_future()
+
+    async def hold_alarm_get(data: str, *args, **kwargs) -> None:
+        frame = json.loads(data)
+        if frame.get("type") == "alarm/get" and not held.done():
+            held.set_result(frame["id"])
+            return
+        await send(data, *args, **kwargs)
+
+    ws.send_str = hold_alarm_get
+    read = asyncio.ensure_future(hub.alarm.async_connected(client))
+    rid = await held
+    record = panel_hub.alarm.record()
+    (sub,) = client._subscriptions
+    # The reader takes both frames before the read resumes: the answer
+    # (pending), then the event of the alarm that followed.
+    client._dispatch(
+        {
+            "type": "result",
+            "id": rid,
+            "success": True,
+            "result": {**record, "state": "pending", "seconds_remaining": 20},
+        }
+    )
+    client._dispatch(
+        {
+            "type": "event",
+            "id": sub,
+            "seq": 999,
+            "event": {"topic": "alarm_panel", **record, "state": "triggered", "alarm": "burglar"},
+        }
+    )
+    await read
+    await hass.async_block_till_done()
+    ws.send_str = send
+    assert hass.states.get(entity_id).state == AlarmControlPanelState.TRIGGERED
+    assert hub.alarm.record["state"] == "triggered"

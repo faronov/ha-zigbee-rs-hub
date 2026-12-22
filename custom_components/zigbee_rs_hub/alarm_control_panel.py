@@ -6,11 +6,13 @@ is off. Its state follows the hub's `alarm_panel` events.
 
 Codes go as the hub checks them: disarming needs the code (as from a
 keypad), arming too when the panel says `arm_requires_code`; the hub
-refuses a wrong one. The code is text of 1 to 16 characters, so the entity
-asks for text, not digits. Trigger goes through the hub's entry delay
-(`pending`), as Home Assistant's manual panel does. Bypassing zones is not
-offered: the hub's panel does not support it (every zone answers Not
-Allowed).
+refuses a wrong one. Arming in alarm or its entry delay is refused before
+any request, as a keypad's Arm is (hub 0.7.3 would let `alarm/set` cancel
+them without the code; later hubs refuse it too). The code is text of 1 to
+16 characters, so the entity asks for text, not digits. Trigger goes
+through the hub's entry delay (`pending`), as Home Assistant's manual
+panel does. Bypassing zones is not offered: the hub's panel does not
+support it (every zone answers Not Allowed).
 """
 
 from __future__ import annotations
@@ -54,7 +56,9 @@ async def async_setup_entry(
     """The panel's entity while the hub's panel is enabled.
 
     Added when it is enabled (also later, from an `alarm_panel` event or a
-    reconnect), removed when it is disabled or the hub no longer has it.
+    reconnect); removed only when the hub says it is disabled or that it
+    has no panel. While the panel is unknown (`alarm/get` failed, it is
+    asked again) an entity Home Assistant already has stays, unavailable.
     """
     hub: ZigbeeRsHub = entry.runtime_data
     unique_id = f"{entry.entry_id}_{KEY}"
@@ -63,15 +67,16 @@ async def async_setup_entry(
     @callback
     def check() -> None:
         nonlocal added
-        if hub.alarm.enabled:
-            if not added:
-                added = True
-                async_add_entities([ZigbeeRsAlarmPanel(hub)])
-            return
-        added = False
         reg = er.async_get(hass)
-        if entity_id := reg.async_get_entity_id("alarm_control_panel", DOMAIN, unique_id):
-            reg.async_remove(entity_id)
+        entity_id = reg.async_get_entity_id("alarm_control_panel", DOMAIN, unique_id)
+        if hub.alarm.gone:
+            added = False
+            if entity_id:
+                reg.async_remove(entity_id)
+            return
+        if not added and (hub.alarm.enabled or entity_id):
+            added = True
+            async_add_entities([ZigbeeRsAlarmPanel(hub)])
 
     check()
     entry.async_on_unload(hub.alarm.add_listener(check))
@@ -97,7 +102,7 @@ class ZigbeeRsAlarmPanel(HubEntity, AlarmControlPanelEntity):
 
     @property
     def available(self) -> bool:
-        """Connected and the panel is enabled."""
+        """Connected and the hub said the panel is enabled (since connecting)."""
         return self.hub.connected and self.hub.alarm.enabled
 
     @property
@@ -139,17 +144,26 @@ class ZigbeeRsAlarmPanel(HubEntity, AlarmControlPanelEntity):
             )
         await self.hub.alarm.async_set("disarmed", code)
 
+    async def _arm(self, state: str, code: str | None) -> None:
+        # Not out of an alarm or its entry delay (a keypad's Arm is refused
+        # there; hub 0.7.3's alarm/set would cancel them without the code).
+        if self.hub.alarm.not_ready:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="alarm_not_ready"
+            )
+        await self.hub.alarm.async_set(state, code)
+
     async def async_alarm_arm_home(self, code: str | None = None) -> None:
         """Arm home (the hub's exit delay first)."""
-        await self.hub.alarm.async_set("armed_home", code)
+        await self._arm("armed_home", code)
 
     async def async_alarm_arm_night(self, code: str | None = None) -> None:
         """Arm night."""
-        await self.hub.alarm.async_set("armed_night", code)
+        await self._arm("armed_night", code)
 
     async def async_alarm_arm_away(self, code: str | None = None) -> None:
         """Arm away."""
-        await self.hub.alarm.async_set("armed_away", code)
+        await self._arm("armed_away", code)
 
     async def async_alarm_trigger(self, code: str | None = None) -> None:
         """In alarm after the hub's entry delay (`pending`), at once without one."""

@@ -373,6 +373,7 @@ class ZigbeeRsHub:
         self._stopping = True
         self.connected = False
         self.net_health.stop()
+        self.alarm.stop()
         if self.client is not None:
             await self.client.close()
 

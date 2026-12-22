@@ -393,6 +393,9 @@ class FakeAlarm:
     def __init__(self) -> None:
         """Off, without a code."""
         self.code = ""
+        # Hubs after 0.7.3 refuse arming in alarm or its entry delay (not
+        # ready); 0.7.3 armed (False).
+        self.refuses_not_ready = True
         self.panel: dict[str, Any] = {
             "enabled": False,
             "state": "disarmed",
@@ -444,6 +447,15 @@ class FakeAlarm:
             state = req["state"]
             if state not in self.STATES:
                 return "invalid_format", "state: disarmed, armed_home, …"
+            if (
+                self.refuses_not_ready
+                and state.startswith("armed")
+                and p["state"] in ("pending", "triggered")
+            ):
+                return (
+                    "invalid_state",
+                    "not ready to arm: the panel is in alarm or its entry delay (disarm it first)",
+                )
             if state.startswith("armed") and p["exit_delay_s"] and p["state"] != state:
                 p.update(state="arming", seconds_remaining=p["exit_delay_s"], alarm="none")
             elif state == "pending" and p["entry_delay_s"]:
@@ -529,6 +541,8 @@ class FakeHub:
         # False: a build without it (zrh-gw03 answers `unsupported`).
         self.alarm = FakeAlarm()
         self.alarm_build = True
+        # This many `alarm/get` go unanswered (a hub that times out).
+        self.alarm_silent = 0
         self.sockets: list[tuple[web.WebSocketResponse, dict[int, set[str]]]] = []
         self.connections = 0
         self.seq = 0
@@ -965,6 +979,9 @@ class FakeHub:
         elif kind.startswith("alarm/") and api_has(self.api_version, API_ALARM):
             if not self.alarm_build:
                 await err("unsupported", "the alarm panel is not in this firmware build (zrh-gw03)")
+                return
+            if kind == "alarm/get" and self.alarm_silent > 0:
+                self.alarm_silent -= 1
                 return
             code, result = self.alarm.answer(req)
             if code is not None:

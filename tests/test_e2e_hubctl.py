@@ -729,6 +729,10 @@ async def test_hubctl_alarm_panel(hass: HomeAssistant, hubctl: Hubctl) -> None:
     await _wait(hass, lambda: hass.states.get(entity_id).state == "disarmed")
     await call("alarm_trigger")
     await _wait(hass, lambda: hass.states.get(entity_id).state == "triggered")
+    # Not ready: arming out of the alarm is refused (as a keypad's Arm).
+    with pytest.raises(ServiceValidationError):
+        await call("alarm_arm_away")
+    assert hass.states.get(entity_id).state == "triggered"
     await call("alarm_disarm", code="e2e-1234")
     await _wait(hass, lambda: hass.states.get(entity_id).state == "disarmed")
 
