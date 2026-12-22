@@ -597,7 +597,7 @@ it was released with the hub firmware ([zigbee-rs-hub releases](https://github.c
 
 | Integration | Released with hub firmware | Hub firmware for all its features |
 |---|---|---|
-| 0.14.0 | — (this repository) | 0.7.3 (API 1.16): the hub's alarm panel as an `alarm_control_panel` with its settings in the options (not the ZB-GW03 image); the API fixtures of the hub's main have it |
+| 0.14.0 | — (this repository) | 0.7.3 (API 1.16): the hub's alarm panel as an `alarm_control_panel` with its settings in the options (not the ZB-GW03 image); arming during an alarm is refused by the integration, and by the hub from its next release on; CI's API fixtures: `hub-v0.7.3` |
 | 0.13.0 | — (this repository) | 0.7.2 (API 1.15): zeroconf discovery of the ESP hubs (`_zigbee-rs-hub._tcp`) with the link button, the Linux hub's own update, the H2 radio's whole image set, the hub's error hints, support coverage (API 1.13), the updater's own install (API 1.14); CI runs against `hub-v0.7.2` |
 | 0.12.1 | — (this repository) | 0.7.1 (API 1.12): its signed manifest is the small one the hubs' updaters read (the integration reads the same fields); the hub firmware update is offered again for 0.7.0 and later (0.12.0's check failed on GitHub's release list) |
 | 0.12.0 | — (this repository) | 0.7.0 (API 1.12), the first signed hub release, and NCP 0.1.9 for the radio entity: releases up to hub 0.6.0 and NCP 0.1.8 are unsigned and not offered |
