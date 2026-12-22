@@ -8,10 +8,20 @@ with the hub firmware, from `integrations/home-assistant` of
 history is kept in this repository). The README's compatibility table lists
 the hub firmware each version needs.
 
-## 0.14.0 (unreleased)
+## Unreleased
 
-For hub 0.7.3 (API 1.16; faronov/zigbee-rs-hub#392). Older hubs work as
-before.
+## 0.14.0 (2026-12-22)
+
+For hub 0.7.3 (API 1.16; [zigbee-rs-hub 0.7.3](https://github.com/faronov/zigbee-rs-hub/releases/tag/hub-v0.7.3)).
+This version shows the hub's alarm panel, which Zigbee keypads arm and
+disarm, as an alarm control panel in Home Assistant. You set it up in the
+integration's options: turn it on, set its code and its exit and entry
+delays. Disarming needs the code, and arming does too if you choose. The
+code is sent to the hub and never kept in Home Assistant. Arming during an
+alarm or its entry delay is refused: disarm first. The integration refuses
+it with hub 0.7.3 already; the hub itself refuses such a request from its
+next release on (faronov/zigbee-rs-hub#411). Older hubs and the ZB-GW03
+image, which has no panel, work as before, without the entity.
 
 - **The hub's alarm panel** (IAS ACE, hub API 1.16): the panel Zigbee
   keypads arm and disarm is an `alarm_control_panel` entity on the hub
@@ -41,9 +51,10 @@ before.
   offered: the hub's panel answers every zone Not Allowed. A hub before
   API 1.16 is not asked; a build without the panel (zrh-gw03) answers
   `unsupported`: no entity, no option, no error. Translations en/ru.
-- Tests: the vendored hub API schema and session of the hub's main are
-  those of API 1.16 (`tests/fixtures/hub_api/main`); the fake hub has the
-  panel. The hub's recorded session has no `alarm/get`: the replay answers
+- Tests: the vendored hub API schemas and sessions are those of hub 0.7.3
+  (`tests/fixtures/hub_api/release`, the tag's commit) and of the hub's
+  main with faronov/zigbee-rs-hub#411 (`main`), both API 1.16; the fake
+  hub has the panel. The hub's recorded session has no `alarm/get`: the replay answers
   it `unsupported`, as a build without the panel does. End to end, the
   panel is set up from the options, armed, disarmed, triggered and removed
   on `hubctl --sim serve` (hubs of API 1.16; older ones: no option).
