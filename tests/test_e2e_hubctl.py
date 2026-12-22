@@ -27,6 +27,7 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 from custom_components.zigbee_rs_hub import async_remove_config_entry_device
+from custom_components.zigbee_rs_hub.api import API_ALARM, api_has
 from custom_components.zigbee_rs_hub.const import CONF_PATH, DOMAIN, EVENT_ACTION, EVENT_HUB
 from custom_components.zigbee_rs_hub.hub import RemovalIncomplete, find_device
 from homeassistant.components.device_automation import (
@@ -36,7 +37,7 @@ from homeassistant.components.device_automation import (
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_TOKEN, STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import (
     device_registry as dr,
     entity_registry as er,
@@ -664,5 +665,87 @@ async def test_hubctl_import_from_zha(hass: HomeAssistant, hubctl: Hubctl, tmp_p
     await _wait(hass, lambda: find_device(reg, (DOMAIN, "zb:0017880100f1e2d3"), entry.entry_id))
     light = find_device(reg, (DOMAIN, "zb:0017880100f1e2d3"), entry.entry_id)
     assert light.model == "LCT015"
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_hubctl_alarm_panel(hass: HomeAssistant, hubctl: Hubctl) -> None:
+    """The hub's alarm panel (API 1.16): set up in the options, armed and disarmed with its code."""
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_HOST: "127.0.0.1", CONF_PORT: hubctl.port, CONF_TOKEN: "e2e"},
+    )
+    entry: MockConfigEntry = result["result"]
+    await hass.async_block_till_done()
+    hub = entry.runtime_data
+    reg = er.async_get(hass)
+
+    def panel() -> str | None:
+        return reg.async_get_entity_id(
+            "alarm_control_panel", DOMAIN, f"{entry.entry_id}_alarm_panel"
+        )
+
+    # Off by default; older hubs have none.
+    assert panel() is None
+    menu = await hass.config_entries.options.async_init(entry.entry_id)
+    if not api_has(hub.info.get("api_version"), API_ALARM):
+        assert "alarm_panel" not in menu["menu_options"]
+        assert not hub.alarm.supported
+        await hass.config_entries.async_unload(entry.entry_id)
+        return
+    assert "alarm_panel" in menu["menu_options"]
+    form = {
+        "enabled": True,
+        "clear_code": False,
+        "arm_requires_code": False,
+        "exit_delay_s": 0,
+        "entry_delay_s": 0,
+    }
+    result = await hass.config_entries.options.async_configure(
+        menu["flow_id"], {"next_step_id": "alarm_panel"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**form, "code": "e2e-1234"}
+    )
+    assert result["type"] == "create_entry", result
+    await _wait(hass, lambda: panel() is not None and hass.states.get(panel()) is not None)
+    entity_id = panel()
+    assert hass.states.get(entity_id).state == "disarmed"
+
+    async def call(service: str, **data: str) -> None:
+        await hass.services.async_call(
+            "alarm_control_panel", service, {"entity_id": entity_id, **data}, blocking=True
+        )
+
+    await call("alarm_arm_away")
+    await _wait(hass, lambda: hass.states.get(entity_id).state == "armed_away")
+    with pytest.raises(ServiceValidationError):
+        await call("alarm_disarm")
+    with pytest.raises(ServiceValidationError):
+        await call("alarm_disarm", code="wrong")
+    assert hass.states.get(entity_id).state == "armed_away"
+    await call("alarm_disarm", code="e2e-1234")
+    await _wait(hass, lambda: hass.states.get(entity_id).state == "disarmed")
+    await call("alarm_trigger")
+    await _wait(hass, lambda: hass.states.get(entity_id).state == "triggered")
+    # Not ready: arming out of the alarm is refused (as a keypad's Arm).
+    with pytest.raises(ServiceValidationError):
+        await call("alarm_arm_away")
+    assert hass.states.get(entity_id).state == "triggered"
+    await call("alarm_disarm", code="e2e-1234")
+    await _wait(hass, lambda: hass.states.get(entity_id).state == "disarmed")
+
+    # The code removed: the hub disables the panel, the entity goes.
+    menu = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        menu["flow_id"], {"next_step_id": "alarm_panel"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**form, "clear_code": True}
+    )
+    assert result["type"] == "create_entry", result
+    await _wait(hass, lambda: panel() is None)
+    assert not hub.alarm.enabled
     await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()

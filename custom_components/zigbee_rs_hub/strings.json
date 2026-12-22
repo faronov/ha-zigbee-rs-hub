@@ -93,7 +93,8 @@
           "backups": "Backups",
           "device_pictures": "Device pictures",
           "catalog": "Definitions catalog",
-          "hub_firmware": "Hub firmware"
+          "hub_firmware": "Hub firmware",
+          "alarm_panel": "Alarm panel"
         }
       },
       "time_zone": {
@@ -166,16 +167,39 @@
         "data_description": {
           "replace_stock_firmware": "SONOFF Dongle Max: the hub's first self-update writes over SONOFF's original firmware in the other app slot. Afterwards the way back to SONOFF's firmware is USB only (SONOFF Dongle Flasher or a flash backup)."
         }
+      },
+      "alarm_panel": {
+        "title": "Alarm panel",
+        "description": "The hub's alarm panel (IAS ACE): Zigbee keypads arm and disarm it, and Home Assistant shows it as an alarm control panel while it is enabled. Enabling needs a code. Disarming needs the code; arming too when set below. The panel does not trigger on sensors by itself: an automation triggers it. Bypassing zones is not supported by the hub.",
+        "data": {
+          "enabled": "Enabled",
+          "code": "Code",
+          "clear_code": "Remove the code (disables the panel)",
+          "arm_requires_code": "Arming needs the code",
+          "exit_delay_s": "Exit delay",
+          "entry_delay_s": "Entry delay"
+        },
+        "data_description": {
+          "code": "1 to 16 characters. Write-only: the hub never shows it and Home Assistant does not store it. Empty keeps the code the hub has.",
+          "exit_delay_s": "Seconds between arming and armed (0: at once).",
+          "entry_delay_s": "Seconds between a trigger and the alarm, to disarm in (0: at once)."
+        }
       }
     },
     "error": {
-      "mqtt_rejected": "The hub refused the settings: {error}"
+      "mqtt_rejected": "The hub refused the settings: {error}",
+      "alarm_rejected": "The hub refused the settings: {error}"
     },
     "abort": {
       "not_loaded": "The hub is not connected: try again once it is."
     }
   },
   "entity": {
+    "alarm_control_panel": {
+      "alarm_panel": {
+        "name": "Alarm panel"
+      }
+    },
     "binary_sensor": {
       "hub_connected": {
         "name": "Connection"
@@ -870,6 +894,18 @@
     },
     "store_unavailable": {
       "message": "{hub} did not open joining: it could not open its storage ({error}) and runs from RAM, so a device paired now is lost at its next restart. To pair anyway, use the action zigbee_rs_hub.permit_join with “Pair without storage”."
+    },
+    "alarm_code_required": {
+      "message": "Disarming the alarm panel needs its code."
+    },
+    "alarm_invalid_code": {
+      "message": "Wrong alarm panel code."
+    },
+    "alarm_not_enabled": {
+      "message": "The alarm panel of {hub} is disabled: enable it in the integration's options (Configure → Alarm panel)."
+    },
+    "alarm_not_ready": {
+      "message": "The alarm panel is in alarm or its entry delay: disarm it with the code first."
     }
   },
   "services": {

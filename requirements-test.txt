@@ -1,4 +1,8 @@
 pytest-homeassistant-custom-component==0.13.375
+# Home Assistant 2026.10.4's own pin (homeassistant/package_constraints.txt):
+# the plugin patches `habluetooth.util.recover_adapter`, which habluetooth 10
+# no longer has.
+habluetooth==7.1.2
 ruff==0.17.6
 # The hub API schema checks (tests/test_api_compat.py, tests/hub_replay.py).
 jsonschema==4.26.0

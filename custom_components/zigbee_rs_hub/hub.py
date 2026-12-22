@@ -24,6 +24,7 @@ from homeassistant.helpers import (
 )
 
 from . import const
+from .alarm import AlarmPanel
 from .api import (
     API_NETWORK,
     API_REMOVAL_WAIT,
@@ -173,6 +174,8 @@ class ZigbeeRsHub:
         self.topology = TopologyMap(self)
         # Each device's link and the network's score (API 1.11).
         self.net_health = NetworkHealth(self)
+        # The alarm panel keypads talk to (API 1.16).
+        self.alarm = AlarmPanel(self)
         # Every subscription event, for the backups' change detection.
         self._topic_listeners: list[EventListener] = []
         self.backups = BackupManager(hass, self)
@@ -302,6 +305,7 @@ class ZigbeeRsHub:
             await self.settings.async_connected(client)
             await self.topology.async_connected(client)
             await self.net_health.async_connected(client)
+            await self.alarm.async_connected(client)
             await self._probe_firmware(client)
             # The steps after the snapshot take a failed request in their
             # stride, and `_on_closed` leaves a close while connecting to us:
@@ -369,6 +373,7 @@ class ZigbeeRsHub:
         self._stopping = True
         self.connected = False
         self.net_health.stop()
+        self.alarm.stop()
         if self.client is not None:
             await self.client.close()
 
@@ -428,6 +433,8 @@ class ZigbeeRsHub:
             self._notify_hub()
         elif topic == "health":
             self.net_health.on_event(event)
+        elif topic == "alarm_panel":
+            self.alarm.on_event(event)
         elif topic == "network_state":
             self.network["state"] = event.get("state")
             self._notify_hub()

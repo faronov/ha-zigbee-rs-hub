@@ -37,6 +37,8 @@ async def async_get_config_entry_diagnostics(
             "settings": hub.settings.as_dict(),
             "topology": hub.topology.last,
             "network_health": hub.net_health.summary,
+            # `alarm/get` (API 1.16): the hub never sends the panel's code.
+            "alarm_panel": hub.alarm.as_dict(),
             "backups": hub.backups.as_dict(),
         },
         TO_REDACT | SETTINGS_REDACT,

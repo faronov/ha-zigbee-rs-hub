@@ -10,7 +10,7 @@ from typing import Any
 
 from aiohttp import WSMsgType, web
 
-from custom_components.zigbee_rs_hub.api import API_NETWORK, API_REMOVAL_WAIT, api_has
+from custom_components.zigbee_rs_hub.api import API_ALARM, API_NETWORK, API_REMOVAL_WAIT, api_has
 
 from .fake_maintenance import FakeMaintenance
 from .hub_replay import FIXTURES, Schema
@@ -385,6 +385,90 @@ def default_model() -> tuple[dict, dict, dict]:
     return devices, entities, states
 
 
+class FakeAlarm:
+    """The hub's alarm panel (hub-devices `hub::ace`), its delays not timed."""
+
+    STATES = ("disarmed", "armed_home", "armed_night", "armed_away", "pending", "triggered")
+
+    def __init__(self) -> None:
+        """Off, without a code."""
+        self.code = ""
+        # Hubs after 0.7.3 refuse arming in alarm or its entry delay (not
+        # ready); 0.7.3 armed (False).
+        self.refuses_not_ready = True
+        self.panel: dict[str, Any] = {
+            "enabled": False,
+            "state": "disarmed",
+            "alarm": "none",
+            "seconds_remaining": 0,
+            "arm_requires_code": False,
+            "exit_delay_s": 0,
+            "entry_delay_s": 0,
+        }
+
+    def enable(self, code: str = "1234", **settings: Any) -> None:
+        """On, with `code` (as after `alarm/config`)."""
+        self.code = code
+        self.panel.update(enabled=True, **settings)
+
+    def record(self) -> dict[str, Any]:
+        """`alarm/get`: never the code."""
+        return {**self.panel, "code_set": bool(self.code)}
+
+    def answer(self, req: dict[str, Any]) -> tuple[str | None, Any]:
+        """`alarm/*`: (error, result)."""
+        kind = req["type"]
+        p = self.panel
+        if kind == "alarm/config":
+            # As the hub: all or nothing.
+            p, code = dict(p), self.code
+            if "code" in req:
+                if req["code"] is None:
+                    code = ""
+                    p["enabled"] = False
+                elif not 1 <= len(req["code"]) <= 16:
+                    return "invalid_format", "code: 1 to 16 characters, or null"
+                else:
+                    code = req["code"]
+            for k in ("arm_requires_code", "exit_delay_s", "entry_delay_s", "enabled"):
+                if req.get(k) is not None:
+                    p[k] = req[k]
+            if p["enabled"] and not code:
+                return "invalid_state", "the panel needs a code before it is enabled"
+            if self.panel["enabled"] and not p["enabled"]:
+                # Disabled: keypads stop showing an armed panel.
+                p.update(state="disarmed", seconds_remaining=0, alarm="none")
+            self.panel, self.code = p, code
+        elif kind == "alarm/set":
+            if not p["enabled"]:
+                return "invalid_state", "the alarm panel is not enabled (alarm/config)"
+            if req.get("code") is not None and req["code"] != self.code:
+                return "invalid_code", "wrong code"
+            state = req["state"]
+            if state not in self.STATES:
+                return "invalid_format", "state: disarmed, armed_home, …"
+            if (
+                self.refuses_not_ready
+                and state.startswith("armed")
+                and p["state"] in ("pending", "triggered")
+            ):
+                return (
+                    "invalid_state",
+                    "not ready to arm: the panel is in alarm or its entry delay (disarm it first)",
+                )
+            if state.startswith("armed") and p["exit_delay_s"] and p["state"] != state:
+                p.update(state="arming", seconds_remaining=p["exit_delay_s"], alarm="none")
+            elif state == "pending" and p["entry_delay_s"]:
+                p.update(state="pending", seconds_remaining=p["entry_delay_s"], alarm="none")
+            elif state in ("pending", "triggered"):
+                p.update(state="triggered", seconds_remaining=0, alarm="burglar")
+            else:
+                p.update(state=state, seconds_remaining=0, alarm="none")
+        elif kind != "alarm/get":
+            return "invalid_format", f"unknown variant `{kind}`"
+        return None, self.record()
+
+
 class FakeHub:
     """The hub side of the API, scriptable from tests."""
 
@@ -453,6 +537,12 @@ class FakeHub:
         self.removal: dict[str, str] = {}
         # Backups, restore, the hub's and the NCP's firmware updates.
         self.maint = FakeMaintenance(self)
+        # The alarm panel (`alarm/*`, API 1.16) and its code; `alarm_build`
+        # False: a build without it (zrh-gw03 answers `unsupported`).
+        self.alarm = FakeAlarm()
+        self.alarm_build = True
+        # This many `alarm/get` go unanswered (a hub that times out).
+        self.alarm_silent = 0
         self.sockets: list[tuple[web.WebSocketResponse, dict[int, set[str]]]] = []
         self.connections = 0
         self.seq = 0
@@ -598,6 +688,11 @@ class FakeHub:
                     await ws.send_str(
                         json.dumps({"type": "event", "id": sub_id, "seq": self.seq, "event": event})
                     )
+
+    async def push_alarm(self, **changes: Any) -> None:
+        """An `alarm_panel` event (a keypad or a delay changed the panel)."""
+        self.alarm.panel.update(changes)
+        await self.push("network", {"topic": "alarm_panel", **self.alarm.record()})
 
     async def push_state(self, uid: str, value: Any, **attributes: Any) -> None:
         """An `entity_state` delta."""
@@ -881,6 +976,20 @@ class FakeHub:
                 | {k: v for k, v in self.time.items() if self.time_names or k != "tz_name"}
                 | {"servers": ["pool.ntp.org"]}
             )
+        elif kind.startswith("alarm/") and api_has(self.api_version, API_ALARM):
+            if not self.alarm_build:
+                await err("unsupported", "the alarm panel is not in this firmware build (zrh-gw03)")
+                return
+            if kind == "alarm/get" and self.alarm_silent > 0:
+                self.alarm_silent -= 1
+                return
+            code, result = self.alarm.answer(req)
+            if code is not None:
+                await err(code, result)
+                return
+            await ok(result)
+            if kind != "alarm/get":
+                await self.push_alarm()
         elif kind.startswith("automations/") and self.automations is not None:
             await self._answer_automations(req, ok, err)
         elif kind.startswith(("catalog/", "definitions/")) and self.catalog is not None:
