@@ -434,14 +434,19 @@ MQTT_FIELDS = ("enabled", "host", "port", "username", "base_topic")
 MQTT_CLEARABLE = ("host", "username")
 MQTT_PASSWORD = "password"
 MQTT_CLEAR_PASSWORD = "clear_password"
+# Alarm panel fields of the options (alarm/config, hub API 1.16); its code is
+# write-only like the MQTT password: never read back, never stored.
+ALARM_FIELDS = ("enabled", "arm_requires_code", "exit_delay_s", "entry_delay_s")
+ALARM_CODE = "code"
+ALARM_CLEAR_CODE = "clear_code"
 
 
 class ZigbeeRsHubOptionsFlow(OptionsFlow):
-    """Time zone, backups, device pictures, the hub's MQTT bridge and its firmware updates.
+    """Time zone, backups, device pictures, the hub's MQTT bridge, alarm panel and firmware updates.
 
     Options flows are for administrators and their input is not fired on
-    the event bus: the broker's address and credentials go to the hub
-    from here, not through entities.
+    the event bus: the broker's address and credentials and the alarm
+    panel's code go to the hub from here, not through entities.
     """
 
     def _hub(self) -> Any:
@@ -456,6 +461,11 @@ class ZigbeeRsHubOptionsFlow(OptionsFlow):
             return None
         return hub if hub.settings.supports_mqtt and hub.settings.mqtt is not None else None
 
+    def _alarm_hub(self) -> Any:
+        """The loaded hub, when it has the alarm panel (API 1.16, not zrh-gw03)."""
+        hub = self._hub()
+        return hub if hub is not None and hub.alarm.supported else None
+
     def _firmware_hub(self) -> Any:
         """The loaded hub, when it has the self-update API (the SONOFF Dongle Max)."""
         hub = self._hub()
@@ -464,10 +474,12 @@ class ZigbeeRsHubOptionsFlow(OptionsFlow):
         )
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """The menu: time zone, backups, device pictures and the catalog; the MQTT bridge and the hub firmware where the hub has them."""
+        """The menu: time zone, backups, device pictures and the catalog; the MQTT bridge, the alarm panel and the hub firmware where the hub has them."""
         menu = ["time_zone"]
         if self._mqtt_hub() is not None:
             menu.append("mqtt")
+        if self._alarm_hub() is not None:
+            menu.append("alarm_panel")
         menu.extend(["backups", "device_pictures", "catalog"])
         if self._firmware_hub() is not None:
             menu.append("hub_firmware")
@@ -609,6 +621,69 @@ class ZigbeeRsHubOptionsFlow(OptionsFlow):
             step_id="mqtt",
             data_schema=self.add_suggested_values_to_schema(
                 schema, {k: str(values.get(k) or "") for k in MQTT_CLEARABLE}
+            ),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+    async def async_step_alarm_panel(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The hub's alarm panel: on or off, its code, whether arming needs it, its delays."""
+        hub = self._alarm_hub()
+        if hub is None:
+            return self.async_abort(reason="not_loaded")
+        current: dict[str, Any] = hub.alarm.record
+        errors: dict[str, str] = {}
+        placeholders = {"error": ""}
+        if user_input is not None:
+            for key in ("exit_delay_s", "entry_delay_s"):
+                user_input[key] = int(user_input[key])
+            changes: dict[str, Any] = {
+                k: user_input[k]
+                for k in ALARM_FIELDS
+                if k in user_input and user_input[k] != current.get(k)
+            }
+            if code := user_input.get(ALARM_CODE) or "":
+                changes[ALARM_CODE] = code
+            elif user_input.get(ALARM_CLEAR_CODE):
+                # The hub disables a panel whose code is removed.
+                changes[ALARM_CODE] = None
+                changes.pop("enabled", None)
+            try:
+                if changes:
+                    await hub.alarm.async_config(**changes)
+            except HomeAssistantError as err:
+                errors["base"] = "alarm_rejected"
+                placeholders["error"] = str(err)
+            else:
+                return self.async_create_entry(data=dict(self.config_entry.options))
+        # Never the code: the form shows the other values as they were.
+        values = {**current, **{k: v for k, v in (user_input or {}).items() if k in ALARM_FIELDS}}
+        delay = NumberSelector(
+            NumberSelectorConfig(
+                min=0, max=255, step=1, unit_of_measurement="s", mode=NumberSelectorMode.BOX
+            )
+        )
+        return self.async_show_form(
+            step_id="alarm_panel",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("enabled", default=values.get("enabled") is True): bool,
+                    vol.Optional(ALARM_CODE): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                    ),
+                    vol.Optional(ALARM_CLEAR_CODE, default=False): bool,
+                    vol.Required(
+                        "arm_requires_code", default=values.get("arm_requires_code") is True
+                    ): bool,
+                    vol.Required(
+                        "exit_delay_s", default=int(values.get("exit_delay_s") or 0)
+                    ): delay,
+                    vol.Required(
+                        "entry_delay_s", default=int(values.get("entry_delay_s") or 0)
+                    ): delay,
+                }
             ),
             errors=errors,
             description_placeholders=placeholders,

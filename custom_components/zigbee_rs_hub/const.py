@@ -55,8 +55,10 @@ PERMIT_JOIN_DEFAULT: Final = 254
 # Hub platform names (spec 4.3, and `scene` of group scenes, 14.9) → HA
 # platforms; `update` comes from the hub's OTA server (`ota/*`, one entity
 # per device with an OTA client, 14.11), `image` from the option
-# `device_pictures`.
+# `device_pictures`, `alarm_control_panel` from the hub's alarm panel
+# (`alarm/*`, API 1.16).
 PLATFORMS: Final = [
+    Platform.ALARM_CONTROL_PANEL,
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
     Platform.CLIMATE,

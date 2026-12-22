@@ -32,6 +32,11 @@ from .fake_hub import SENSOR_DEV, TOKEN, FakeHub
 from .hub_replay import FIXTURES, ReplayHub, Schema, fixture_sets, load_session
 
 SETS = fixture_sets()
+# Requests the integration makes while connecting that the hub's recorded
+# session leaves out: the replay answers them `unsupported`, as a hub build
+# without the feature does (`alarm/get`, API 1.16: zrh-gw03), and the
+# integration must leave the feature out without an error.
+UNRECORDED_OPTIONAL = frozenset({"alarm/get"})
 
 
 def test_both_fixture_sets_are_there() -> None:
@@ -114,8 +119,9 @@ async def test_integration_against_the_recorded_session(
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.LOADED
 
-    # Connecting asked only for what the session recorded.
-    assert replay.unrecorded == [], replay.unrecorded
+    # Connecting asked only for what the session recorded (and optional features).
+    unrecorded = [r for r in replay.unrecorded if json.loads(r)["type"] not in UNRECORDED_OPTIONAL]
+    assert unrecorded == [], replay.unrecorded
     # The recorded device and its light, in its recorded state.
     entities = er.async_get(hass)
     lights = [
@@ -124,6 +130,7 @@ async def test_integration_against_the_recorded_session(
         if e.domain == "light"
     ]
     assert len(lights) == 1, lights
+    assert not hass.states.async_entity_ids("alarm_control_panel")
     device = dr.async_get(hass).async_get(lights[0].device_id)
     assert device is not None
     assert (DOMAIN, light["id"]) in device.identifiers

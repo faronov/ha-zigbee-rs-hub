@@ -8,7 +8,37 @@ with the hub firmware, from `integrations/home-assistant` of
 history is kept in this repository). The README's compatibility table lists
 the hub firmware each version needs.
 
-## Unreleased
+## 0.14.0 (unreleased)
+
+For hub 0.7.3 (API 1.16; faronov/zigbee-rs-hub#392). Older hubs work as
+before.
+
+- **The hub's alarm panel** (IAS ACE, hub API 1.16): the panel Zigbee
+  keypads arm and disarm is an `alarm_control_panel` entity on the hub
+  device while it is enabled: disarmed, armed home / night / away, arming
+  (exit delay), pending (entry delay), triggered, with the attributes
+  `alarm` (why it is in alarm: burglar, fire, emergency, police / fire /
+  emergency panic), `exit_delay`, `entry_delay` and `delay_ends`. It is
+  read with `alarm/get` on every connection and follows the hub's
+  `alarm_panel` events (no polling). The hub checks the code as for a
+  keypad: disarming needs it, arming too with the panel's
+  `arm_requires_code` (`code_arm_required`); the code is text (1 to 16
+  characters, `code_format: text`), a wrong one changes nothing. Trigger
+  goes through the hub's entry delay (`pending`), as HA's manual panel
+  does. The panel is set up in the entry's options (*Configure* → *Alarm
+  panel*, `alarm/config`): enabled, its code, whether arming needs it, the
+  exit and entry delays; the code is write-only, like the MQTT password,
+  and Home Assistant never stores, shows or logs it. Disabling the panel
+  (or removing its code) removes the entity. Bypassing zones is not
+  offered: the hub's panel answers every zone Not Allowed. A hub before
+  API 1.16 is not asked; a build without the panel (zrh-gw03) answers
+  `unsupported`: no entity, no option, no error. Translations en/ru.
+- Tests: the vendored hub API schema and session of the hub's main are
+  those of API 1.16 (`tests/fixtures/hub_api/main`); the fake hub has the
+  panel. The hub's recorded session has no `alarm/get`: the replay answers
+  it `unsupported`, as a build without the panel does. End to end, the
+  panel is set up from the options, armed, disarmed, triggered and removed
+  on `hubctl --sim serve` (hubs of API 1.16; older ones: no option).
 
 ## 0.13.0 (2026-12-19)
 

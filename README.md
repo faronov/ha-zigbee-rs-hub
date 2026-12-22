@@ -373,6 +373,30 @@ has, and the integration maps them 1:1 onto HA platforms.
     from the select or `channel`). Every device must follow a channel
     change; sleepy ones find the network when they wake, some only after a
     rejoin.
+- **Alarm panel** (hub 0.7.3, API 1.16; not the ZB-GW03 image, whose hub
+  answers `unsupported`): the hub's IAS ACE alarm panel, which Zigbee
+  keypads arm and disarm, is an `alarm_control_panel` entity on the hub
+  device while it is enabled: *disarmed*, *armed home*, *armed night*,
+  *armed away*, *arming* (the exit delay), *pending* (the entry delay) and
+  *triggered*, with the attributes `alarm` (`none`, `burglar`, `fire`,
+  `emergency`, `police_panic`, `fire_panic`, `emergency_panic`),
+  `exit_delay`, `entry_delay` (s) and `delay_ends` (when the running delay
+  ends). It is read on every connection (`alarm/get`) and follows the hub's
+  `alarm_panel` events; nothing is polled. The hub checks the code as for a
+  keypad: disarming needs it, arming too when *Arming needs the code* is on
+  (HA's `code_arm_required`); a wrong one changes nothing. HA asks for it
+  as text (the hub's code is 1 to 16 characters). **Trigger** goes through
+  the hub's entry delay (`pending`), as HA's manual panel does; the panel
+  does not trigger on sensors by itself: an automation triggers it. The
+  panel is set up in the entry's options (*Configure* → *Alarm panel*,
+  administrators, `alarm/config`): enabled, its code, whether arming needs
+  it, the exit and entry delays. The code is write-only like the MQTT
+  password: the hub never returns it, and Home Assistant keeps it nowhere
+  (not in the entry, an entity's state or attributes, the diagnostics or
+  the log); it goes to the hub with the request that needs it. Disabling
+  the panel or removing its code removes the entity. Bypassing zones is not
+  offered: the hub's panel does not support it (it answers every zone Not
+  Allowed). Hubs before API 1.16: no entity and no option.
 - Option **Sync the hub time zone from Home Assistant** (on for entries
   made since it exists, off for older ones; *Configure* → *Time zone*): on
   every connection, when HA's time zone changes and when the option is
@@ -555,16 +579,18 @@ out what an older hub lacks, so a newer integration also connects to an
 older hub; only behaviour without a field of its own goes by the minor
 version (`api.py`: the network topic 1.1, `maintenance` 1.2, the replaced
 network's backup summary 1.4, device removal waiting for the device 1.6,
-the store state 1.11). A hub that answers another major API (a future 2.0)
-is not taken for a newer 1.x: the integration does not connect, the config
-flow says so and a repair issue asks for an integration update, until the
-hub speaks 1.x again. CI runs end to end against the released hubs on the
-ZRHP and EZSP backends and against the hub's current candidate (its main
-branch) on ZNP. Until the split into this repository it was released with
-the hub firmware ([zigbee-rs-hub releases](https://github.com/faronov/zigbee-rs-hub/releases)):
+the store state 1.11, the alarm panel 1.16, which a build without it
+answers `unsupported`). A hub that answers another major API (a future
+2.0) is not taken for a newer 1.x: the integration does not connect, the
+config flow says so and a repair issue asks for an integration update,
+until the hub speaks 1.x again. CI runs end to end against the released
+hubs on the ZRHP and EZSP backends and against the hub's current
+candidate (its main branch) on ZNP. Until the split into this repository
+it was released with the hub firmware ([zigbee-rs-hub releases](https://github.com/faronov/zigbee-rs-hub/releases)):
 
 | Integration | Released with hub firmware | Hub firmware for all its features |
 |---|---|---|
+| 0.14.0 | — (this repository) | 0.7.3 (API 1.16): the hub's alarm panel as an `alarm_control_panel` with its settings in the options (not the ZB-GW03 image); the API fixtures of the hub's main have it |
 | 0.13.0 | — (this repository) | 0.7.2 (API 1.15): zeroconf discovery of the ESP hubs (`_zigbee-rs-hub._tcp`) with the link button, the Linux hub's own update, the H2 radio's whole image set, the hub's error hints, support coverage (API 1.13), the updater's own install (API 1.14); CI runs against `hub-v0.7.2` |
 | 0.12.1 | — (this repository) | 0.7.1 (API 1.12): its signed manifest is the small one the hubs' updaters read (the integration reads the same fields); the hub firmware update is offered again for 0.7.0 and later (0.12.0's check failed on GitHub's release list) |
 | 0.12.0 | — (this repository) | 0.7.0 (API 1.12), the first signed hub release, and NCP 0.1.9 for the radio entity: releases up to hub 0.6.0 and NCP 0.1.8 are unsigned and not offered |
@@ -803,12 +829,15 @@ client session its tests record (zigbee-rs-hub
 session through the integration (`tests/hub_replay.py`: set up, the
 recorded device and its light, a command and its state event). Every
 frame the integration sends must follow that hub's schema, connecting may
-ask only for what the session recorded, and the session must validate
-against the schema with the reference JSON Schema validator. The fake hub
-checks every request of every test against `main`'s schema, and every
-result the schema describes; a test whose integration sends a request off
-the schema fails at its teardown. These tests need no Rust toolchain and
-take seconds. Update the copies after a hub change or release:
+ask only for what the session recorded (except `alarm/get`, which the
+hub's session does not record: the replay answers it `unsupported`, as a
+build without the panel does, and no panel may appear), and the session
+must validate against the schema with the reference JSON Schema
+validator. The fake hub checks every request of every test against
+`main`'s schema, and every result the schema describes; a test whose
+integration sends a request off the schema fails at its teardown. These
+tests need no Rust toolchain and take seconds. Update the copies after a
+hub change or release:
 
 ```sh
 python3 tools/update_hub_fixtures.py --name main --ref main
