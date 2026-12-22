@@ -156,10 +156,17 @@ async def test_panel_arms_and_disarms_with_its_code(
     # The code is never in the entity's state, the diagnostics or the log.
     diagnostics = await async_get_config_entry_diagnostics(hass, setup_entry)
     assert diagnostics["alarm_panel"]["code_set"] is True
-    for text in (repr(hass.states.async_all()), repr(diagnostics), debug_log.text):
+    ours = "\n".join(
+        r.getMessage()
+        for r in debug_log.get_records("setup") + debug_log.get_records("call")
+        if r.name.startswith("custom_components.zigbee_rs_hub")
+    )
+    assert ours
+    for text in (repr(hass.states.async_all()), repr(diagnostics), ours):
         assert CODE not in text
         assert WRONG not in text
-    # (HA's own service call carries it, as for every alarm panel.)
+    # (HA's own service call carries it, as for every alarm panel, and so does
+    # the core's debug log of the call.)
     assert any(c.data["service_data"].get(ATTR_CODE) == CODE for c in calls)
 
 
