@@ -1,5 +1,5 @@
 [English](README.md) | **Русский**
-<!-- source: README.md sha256:515064fe44fb -->
+<!-- source: README.md sha256:bd7b0d11a55b -->
 
 # zigbee-rs hub для Home Assistant
 
@@ -56,7 +56,10 @@ Thread Border Router с NCP на ESP32-H2, SONOFF Dongle Max, lite-редакц�
   `switch`) с общим состоянием, команды уходят одним групповым
   сообщением, а сцены группы становятся сценами HA (`scene.turn_on` →
   Recall Scene, с `transition`). Удаление устройства группы удаляет группу
-  в хабе.
+  в хабе. У двух хабов могут быть группы с одним номером: у каждой свои
+  сущности, какой бы хаб ни загрузился первым. До Home Assistant 2026.8 у
+  таких групп общая страница устройства; удаляйте группу через меню её хаба
+  на этой странице: `zigbee_rs_hub.remove_device` её не удалит.
 - **Прошивка** (Firmware, `update`) — по одной на каждое устройство с
   клиентом Zigbee OTA, если в хабе есть OTA-сервер (`ota` в `hub/info`,
   device-support 14.11): установленная версия (версия OTA-файла

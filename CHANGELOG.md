@@ -46,6 +46,13 @@ the hub firmware each version needs.
   its network log says that it left. A device that is only missing from the
   hub's list stays: the hub may withhold its records, or was restored and
   has not heard the device yet.
+- **Groups with the same number on two hubs** both work. Until now only one
+  of them had entities, and those switched the group of the hub that loaded
+  first, so after a restart they could control the other hub's lights. Now the existing entities stay with the hub they have in Home
+  Assistant's registry, and the other hub's group gets its own. **If you had
+  this**, check which lights your existing group entity switches, and the
+  automations that use it: it may be the other hub's group you meant. Nothing changes for
+  groups on one hub only.
 - Removing a device from one hub leaves the other's entities alone, and
   **Delete device** acts on the hub it is on and says when the other one
   still lists it. Services, device triggers, diagnostics, repairs, the

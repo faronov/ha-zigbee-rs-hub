@@ -46,7 +46,7 @@ from .hub_settings import HubSettings
 from .monitor import ISSUE_UNSUPPORTED_API, HubMonitor, issue_id
 from .net_health import NetworkHealth
 from .ota import OtaIndex, OtaStreams
-from .owners import async_owners, find_device
+from .owners import GROUP_DEVICES, async_owners, device_entry_ids, find_device
 from .time_zone import posix_tz, zone_name
 from .topology import TopologyMap
 
@@ -573,7 +573,8 @@ class ZigbeeRsHub:
         # removed (a definition changed) while HA was not listening.
         reg = er.async_get(self.hass)
         for ent in er.async_entries_for_config_entry(reg, self.entry.entry_id):
-            uid = ent.unique_id
+            # A group's may have the config entry's ID in front (`owners.unique_id`).
+            uid = ent.unique_id.removeprefix(f"{self.entry.entry_id}_")
             dev = devices.get(uid.rsplit(":", 2)[0])
             if uid.count(":") >= 3 and dev is not None and uid not in entities:
                 if dev.get("interview") == "in_progress":
@@ -742,7 +743,11 @@ class ZigbeeRsHub:
         """The device's entry in HA goes, its entities with it."""
         reg = dr.async_get(self.hass)
         if entry := find_device(reg, (DOMAIN, device_id), self.entry.entry_id):
-            reg.async_remove_device(entry.id)
+            if device_id.startswith(GROUP_DEVICES) and len(device_entry_ids(entry)) > 1:
+                # Before HA 2026.8 two hubs' groups share it: the other's stays.
+                reg.async_update_device(entry.id, remove_config_entry_id=self.entry.entry_id)
+            else:
+                reg.async_remove_device(entry.id)
 
     @callback
     def device_gone(self, device_id: str) -> None:
@@ -777,7 +782,8 @@ class ZigbeeRsHub:
         platform = rec.get("platform")
         if (
             platform
-            and (entity_id := reg.async_get_entity_id(platform, DOMAIN, uid))
+            and (unique_id := self.owners.unique_id(self, platform, uid))
+            and (entity_id := reg.async_get_entity_id(platform, DOMAIN, unique_id))
             and (ent := reg.async_get(entity_id)) is not None
             and ent.config_entry_id == self.entry.entry_id
         ):

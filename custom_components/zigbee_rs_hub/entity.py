@@ -68,7 +68,7 @@ class ZigbeeRsEntity(Entity):
         self.hub = hub
         self.uid: str = record["uid"]
         self.record = record
-        self._attr_unique_id = self.uid
+        self._attr_unique_id = hub.owners.unique_id(hub, record.get("platform", ""), self.uid)
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, record["device"])})
         enabled = record.get("enabled_default", True) is not False
         if record.get("endpoint") == 0 and record.get("key") in ENABLED_DIAGNOSTICS:

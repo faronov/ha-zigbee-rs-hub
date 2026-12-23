@@ -47,7 +47,11 @@ has, and the integration maps them 1:1 onto HA platforms.
   members (`grp:<id>`, model "Zigbee group"), its `light` (or `switch`) with
   the aggregated state, commands sent as one groupcast, and its scenes as HA
   scenes (`scene.turn_on` → Recall Scene, with `transition`). Deleting the
-  group device deletes the group on the hub.
+  group device deletes the group on the hub. Two hubs may use the same group
+  number: each group has its own entities, whichever hub loads first. Before
+  Home Assistant 2026.8 the two groups share one device page; delete such a
+  group from the page's menu of its hub, `zigbee_rs_hub.remove_device`
+  refuses it.
 - **Firmware** (`update`), one per device with a Zigbee OTA client, on hubs
   with the OTA server (`ota` in `hub/info`, device-support 14.11): installed
   version (the device's OTA file version, `0x…` as ZHA shows it), the
