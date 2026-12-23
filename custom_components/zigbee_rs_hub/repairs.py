@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import voluptuous as vol
 
 from homeassistant.components.http.auth import async_sign_path
-from homeassistant.components.repairs import ConfirmRepairFlow, RepairsFlow, RepairsFlowResult
+from homeassistant.components.repairs import ConfirmRepairFlow, RepairsFlow
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -25,6 +25,9 @@ from .monitor import (
 )
 
 if TYPE_CHECKING:
+    # Home Assistant has it from 2026.6 on.
+    from homeassistant.components.repairs import RepairsFlowResult
+
     from .hub import ZigbeeRsHub
 
 REINTERVIEW_TIMEOUT = 60.0

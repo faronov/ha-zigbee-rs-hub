@@ -562,7 +562,7 @@ has, and the integration maps them 1:1 onto HA platforms.
 
 ## Requirements
 
-- Home Assistant 2025.1 or newer (tested with 2026.10); the integration's
+- Home Assistant 2025.6 or newer (tested with 2026.10); the integration's
   icon and logo show from 2026.3.
 - A zigbee-rs-hub firmware in hub mode with the WebSocket API (`tbr-hub` on
   the Thread BR S3, `zrh-donglem`, the lite edition's `zrh-lite` images, …),
