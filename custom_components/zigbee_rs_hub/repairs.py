@@ -183,9 +183,12 @@ class TwoHubsFlow(RepairsFlow):
         if user_input is not None:
             self._to = user_input["hub"]
             self._devices = [d for d in shared if d in user_input["devices"]]
-            if self._devices:
+            if not self._devices:
+                errors["devices"] = "no_devices"
+            elif owners.removed_by(self._to, self._devices):
+                errors["hub"] = "removed_there"
+            else:
                 return await self.async_step_confirm()
-            errors["devices"] = "no_devices"
         labels = owners.hub_labels(*self._hubs)
         likely = owners.suggestion(shared, *self._hubs)
         hub = vol.Required("hub", default=likely) if likely else vol.Required("hub")
@@ -239,7 +242,7 @@ class TwoHubsFlow(RepairsFlow):
         await owners.async_settled(*self._devices)
         # As it is now: a device may have moved or gone while the form was open.
         shared = owners.shared(*self._hubs)
-        if not set(self._devices) <= set(shared):
+        if not set(self._devices) <= set(shared) or owners.removed_by(self._to, self._devices):
             return await self.async_step_hubs()
         lost, references = owners.merged(self._devices)
         if user_input is not None and (lost, references) == self._told:

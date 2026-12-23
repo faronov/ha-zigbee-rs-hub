@@ -840,7 +840,8 @@
           }
         },
         "error": {
-          "no_devices": "Select at least one device."
+          "no_devices": "Select at least one device.",
+          "removed_there": "That hub removed at least one of these devices, so they are not on it. Choose the other hub, or deselect devices."
         },
         "abort": {
           "settled": "It is clear by now which hub has the devices. Nothing is left to do."

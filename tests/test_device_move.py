@@ -1369,6 +1369,42 @@ async def test_removed_while_the_user_is_asked(pair: Pair) -> None:
     assert pair.temperature == "21.4"
 
 
+@pytest.mark.parametrize("working", ["a", "b"])
+async def test_removed_while_the_user_is_asked_about_two_entries(pair: Pair, working: str) -> None:
+    """As before with both device entries set up: neither goes for a hub without the device."""
+    dup = await split(pair)
+    if dup is None:
+        pytest.skip("hubs share one device entry before Home Assistant 2026.8")
+    devs, ents = dr.async_get(pair.hass), er.async_get(pair.hass)
+    devs.async_update_device(dup.id, name_by_user="Second")
+    if working == "b":
+        for uid in SENSOR_UIDS:
+            ents.async_update_entity(
+                pair.entity_id(uid), config_entry_id=pair.entry_b.entry_id, device_id=dup.id
+            )
+    await pair.set_up(pair.entry_a, pair.entry_b)
+    flow = await pair.fix(hub=pair.entry_b.entry_id)
+    assert flow["step_id"] == "confirm_merge"
+    await pair.remove(pair.b)
+    manager = repairs_flow_manager(pair.hass)
+    flow = await manager.async_configure(flow["flow_id"], {})
+    assert flow["step_id"] == "hubs"
+    assert devs.async_get(dup.id) and devs.async_get(pair.device_id)
+    # Nor can it be chosen again; hub A is suggested.
+    assert default_of(flow, "hub") == pair.entry_a.entry_id
+    choice = {"hub": pair.entry_b.entry_id, "devices": [SENSOR_DEV]}
+    flow = await manager.async_configure(flow["flow_id"], choice)
+    assert flow["errors"] == {"hub": "removed_there"}
+    choice["hub"] = pair.entry_a.entry_id
+    flow = await manager.async_configure(flow["flow_id"], choice)
+    assert flow["step_id"] == "confirm_merge"
+    flow = await manager.async_configure(flow["flow_id"], {})
+    assert flow["type"] == "create_entry"
+    pair.assert_on(pair.entry_a)
+    assert pair.temperature == "21.4"
+    assert await pair.issue() is None
+
+
 async def test_the_same_device_chosen_twice(pair: Pair) -> None:
     pair.put(pair.b, -10, 25.5)
     await pair.reconnect(pair.b)

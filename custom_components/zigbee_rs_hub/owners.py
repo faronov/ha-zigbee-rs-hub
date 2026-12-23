@@ -733,6 +733,10 @@ class DeviceOwners:
         holders = self._holders(device_id)
         holder = self.holder(device_id)
         others = [e for e, h in self._hubs.items() if e != entry_id and device_id in h.devices]
+        if len(holders) > 1:
+            # Its device entry may stay until the user is asked: not a choice then.
+            self._removed[device_id] = {"entry_id": entry_id, "at": time.time()}
+            self._save()
         if holder not in (None, entry_id):
             if len(holders) > 1 and others == [holder]:
                 self._decide(device_id, holder)
@@ -860,6 +864,14 @@ class DeviceOwners:
         return sorted(found, key=lambda d: (self.device_name(d).casefold(), d))
 
     @callback
+    def removed_by(self, entry_id: str, device_ids: Iterable[str]) -> bool:
+        """Whether the hub removed one of the devices: they cannot be there."""
+        return any(
+            (gone := self._removed.get(d)) is not None and gone["entry_id"] == entry_id
+            for d in device_ids
+        )
+
+    @callback
     def suggestion(self, device_ids: list[str], first: str, second: str) -> str | None:
         """The hub that has all these devices, if something says so."""
         found = set()
@@ -868,7 +880,9 @@ class DeviceOwners:
             for one, other in ((first, second), (second, first)):
                 entry = self._entry(one)
                 if self._available(other, device_id) and (
-                    self._left(one, device_id) or (entry and entry.disabled_by is not None)
+                    self._left(one, device_id)
+                    or self.removed_by(one, [device_id])
+                    or (entry and entry.disabled_by is not None)
                 ):
                     likely = likely or other
             found.add(likely)
