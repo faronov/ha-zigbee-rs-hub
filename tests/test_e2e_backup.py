@@ -1,9 +1,9 @@
-"""End to end against `hubctl --sim serve`: backups and their restore, no firmware entities.
+"""End to end against `hubctl --sim serve`: backups and their restore, no hub firmware entity.
 
 Runs when `HUBCTL` names a hubctl binary, on the ZRHP backend's simulated
 NCP or, with `HUBCTL_BACKEND=ezsp`, the EZSP one. The simulated hubs have
-neither the self-update API (`firmware/*`) nor the NCP updater
-(`ncp/update/*`): those are the Dongle Max's, tested against the fake hub.
+no self-update API (`firmware/*`): that and the NCP updater (`ncp/update/*`)
+are tested against the fake hub.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
-from .test_e2e_hubctl import HUBCTL, SIM_COORDINATOR_IEEE, Hubctl, _free_port, _wait
+from .test_e2e_hubctl import HUBCTL, SIM_COORDINATOR_IEEE, Hubctl, _free_port, _wait, network_up
 
 pytestmark = pytest.mark.skipif(not HUBCTL, reason="HUBCTL is not set")
 
@@ -49,12 +49,7 @@ async def hub_entry(hass: HomeAssistant) -> AsyncGenerator[MockConfigEntry]:
     try:
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
-        hub = entry.runtime_data
-        if hub.network.get("state") != "up":
-            # The ZRHP simulator starts without a network.
-            await hub.async_request("network/form", timeout=60, confirm="RESET", channel=15)
-            await hub.async_refresh_network()
-        await _wait(hass, lambda: hub.network.get("state") == "up")
+        await network_up(hass, entry)
         yield entry
         await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
@@ -65,9 +60,8 @@ async def hub_entry(hass: HomeAssistant) -> AsyncGenerator[MockConfigEntry]:
 async def test_hubctl_backup_and_restore(hass: HomeAssistant, hub_entry: MockConfigEntry) -> None:
     entry = hub_entry
     reg = er.async_get(hass)
-    # No updater on the simulated hub: no firmware entities.
+    # No updater of its own; the ZRHP radio's (over its link) from hub 0.7.0 on.
     assert reg.async_get_entity_id("update", DOMAIN, f"{entry.entry_id}_hub_firmware") is None
-    assert reg.async_get_entity_id("update", DOMAIN, f"{entry.entry_id}_ncp_firmware") is None
 
     res = await hass.services.async_call(
         DOMAIN, "backup_now", {}, blocking=True, return_response=True

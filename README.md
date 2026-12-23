@@ -615,6 +615,7 @@ it was released with the hub firmware ([zigbee-rs-hub releases](https://github.c
 
 | Integration | Released with hub firmware | Hub firmware for all its features |
 |---|---|---|
+| 0.15.0 | — (this repository) | 0.7.4 (API 1.16), no new hub needed: a device that moves between two hubs keeps its entities (from hub 0.4.2 on), groups with the same number on two hubs; the hub's next release: a device that leaves by itself goes from Home Assistant at once, also when it was not connected; Home Assistant 2025.6 or newer; CI runs against `hub-v0.7.4` too |
 | 0.14.0 | — (this repository) | 0.7.3 (API 1.16): the hub's alarm panel as an `alarm_control_panel` with its settings in the options (not the ZB-GW03 image); arming during an alarm is refused by the integration, and by the hub from its next release on; CI's API fixtures: `hub-v0.7.3` |
 | 0.13.0 | — (this repository) | 0.7.2 (API 1.15): zeroconf discovery of the ESP hubs (`_zigbee-rs-hub._tcp`) with the link button, the Linux hub's own update, the H2 radio's whole image set, the hub's error hints, support coverage (API 1.13), the updater's own install (API 1.14); CI runs against `hub-v0.7.2` |
 | 0.12.1 | — (this repository) | 0.7.1 (API 1.12): its signed manifest is the small one the hubs' updaters read (the integration reads the same fields); the hub firmware update is offered again for 0.7.0 and later (0.12.0's check failed on GitHub's release list) |
@@ -836,7 +837,7 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs ruff and
 pytest (pytest also on the minimum Home Assistant, 2025.6:
 `requirements-test-minimum.txt`, Python 3.13), the end-to-end tests on both backends against each hub release of
 the `e2e` job's matrix (`hub-v0.4.1`, `hub-v0.4.2`, `hub-v0.4.4`,
-`hub-v0.5.0` and `hub-v0.6.0`; the workflow input
+`hub-v0.5.0`, `hub-v0.6.0` and `hub-v0.7.4`; the workflow input
 `hub_ref` or the repository variable `HUB_REF` runs one ref instead), the
 end-to-end tests on the ZNP backend against the hub's current candidate
 (`e2e-candidate`: zigbee-rs-hub `main`, or the workflow input

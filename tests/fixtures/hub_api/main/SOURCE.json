@@ -1,6 +1,6 @@
 {
   "ref": "main",
-  "sha": "a625077e61e6f62e9a927e8450995eaaf45f2cc8",
+  "sha": "1a9744433b5889fb558b9810a6efcc0a32ea8f68",
   "schema": "api/schema/zrh-api-1.schema.json",
   "session": "api/golden/session.jsonl"
 }

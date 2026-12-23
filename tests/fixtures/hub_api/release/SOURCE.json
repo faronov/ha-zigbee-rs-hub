@@ -1,6 +1,6 @@
 {
-  "ref": "hub-v0.7.3",
-  "sha": "31a1314fc88ddb6fceeed9457084c521404a7016",
+  "ref": "hub-v0.7.4",
+  "sha": "488a0277dffa5fee95f903fc05b4e86121692276",
   "schema": "api/schema/zrh-api-1.schema.json",
   "session": "api/golden/session.jsonl"
 }

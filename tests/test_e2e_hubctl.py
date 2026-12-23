@@ -150,6 +150,16 @@ async def _wait(hass: HomeAssistant, cond, timeout: float = 20.0) -> None:
             await hass.async_block_till_done()
 
 
+async def network_up(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """The ZRHP simulator starts without a network; hubs from API 1.15 on refuse
+    Permit join then."""
+    hub = entry.runtime_data
+    if hub.network.get("state") != "up":
+        await hub.async_request("network/form", timeout=60, confirm="RESET", channel=15)
+        await hub.async_refresh_network()
+    await _wait(hass, lambda: hub.network.get("state") == "up")
+
+
 async def test_hubctl_sim(hass: HomeAssistant, hubctl: Hubctl) -> None:
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     result = await hass.config_entries.flow.async_configure(
@@ -171,6 +181,7 @@ async def test_hubctl_sim(hass: HomeAssistant, hubctl: Hubctl) -> None:
     )
     assert hass.states.get(connected).state == STATE_ON
 
+    await network_up(hass, entry)
     await hass.services.async_call(DOMAIN, "permit_join", {"duration": 30}, blocking=True)
     # API 1.1: the network topic reports the open window.
     reg = er.async_get(hass)
@@ -184,6 +195,7 @@ async def test_hubctl_sim(hass: HomeAssistant, hubctl: Hubctl) -> None:
     await _wait(hass, lambda: hass.states.get(connected).state == STATE_OFF)
     await hubctl.start()
     await _wait(hass, lambda: hass.states.get(connected).state == STATE_ON)
+    await network_up(hass, entry)
     await hass.services.async_call(DOMAIN, "permit_join", {"duration": 0}, blocking=True)
     await _wait(hass, lambda: hass.states.get(permit).state == STATE_OFF)
 
