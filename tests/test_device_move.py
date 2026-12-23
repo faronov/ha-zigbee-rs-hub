@@ -1020,6 +1020,22 @@ async def test_removed_before_it_joins_the_other_hub(pair: Pair) -> None:
     assert pair.temperature == "25.5"
 
 
+@restores_removed
+@pytest.mark.parametrize("first", ["a", "b"])
+async def test_left_the_first_hub_while_ha_was_down(pair: Pair, first: str) -> None:
+    """Hub A's log says that it left, hub B lists it: no question."""
+    pair.drop(pair.a)
+    pair.a.api_version = "1.17"
+    pair.a.network["registry"] = {"state": "owned"}
+    left = {"topic": "device_network", "event": "left", "device": SENSOR_DEV, "rejoin": False}
+    pair.a.network_log = [left]
+    pair.put(pair.b, -10, 25.5)
+    await pair.restart(first)
+    await wait_for(pair.hass, lambda: pair.temperature == "25.5")
+    pair.assert_on(pair.entry_b)
+    assert await pair.issue() is None
+
+
 async def test_the_first_entry_disabled(pair: Pair) -> None:
     await pair.hass.config_entries.async_set_disabled_by(
         pair.entry_a.entry_id, ConfigEntryDisabler.USER

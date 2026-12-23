@@ -10,7 +10,13 @@ from typing import Any
 
 from aiohttp import WSMsgType, web
 
-from custom_components.zigbee_rs_hub.api import API_ALARM, API_NETWORK, API_REMOVAL_WAIT, api_has
+from custom_components.zigbee_rs_hub.api import (
+    API_ALARM,
+    API_NETWORK,
+    API_NETWORK_LOG,
+    API_REMOVAL_WAIT,
+    api_has,
+)
 
 from .fake_maintenance import FakeMaintenance
 from .hub_replay import FIXTURES, Schema
@@ -546,6 +552,8 @@ class FakeHub:
         self.sockets: list[tuple[web.WebSocketResponse, dict[int, set[str]]]] = []
         self.connections = 0
         self.seq = 0
+        # `network/events` (API 1.4), oldest first.
+        self.network_log: list[dict[str, Any]] = []
         # The Green Power pairing window.
         self.gp_open = False
         self.port = 0
@@ -965,6 +973,8 @@ class FakeHub:
             await self._import(kind, req, ok)
         elif kind == "network/info" and api_has(self.api_version, API_NETWORK):
             await ok(copy.deepcopy(self.network))
+        elif kind == "network/events" and api_has(self.api_version, API_NETWORK_LOG):
+            await ok(copy.deepcopy(self.network_log))
         elif kind == "devices/remove":
             await self._remove(req, ok, err)
         elif kind == "devices/diagnostics":

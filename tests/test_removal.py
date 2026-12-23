@@ -173,6 +173,100 @@ async def test_removed_while_disconnected(
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 
+OWNED = {"registry": {"state": "owned"}}
+
+
+def logged(event: str, **fields: Any) -> dict[str, Any]:
+    """A `network/events` entry of the remote."""
+    return {"topic": "device_network", "event": event, "device": REMOTE_DEV, "nwk": 1, **fields}
+
+
+@pytest.mark.parametrize("how", ["reconnect", "restart"])
+async def test_left_while_disconnected(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry, how: str
+) -> None:
+    """The hub (API 1.17) removed a device that left by itself; nobody told HA."""
+    await setup(hass, fake_hub, config_entry, "1.17")
+    remote = device(hass, config_entry, REMOTE_DEV)
+    dr.async_get(hass).async_update_device(remote.id, name_by_user="Bedside")
+    record, action = fake_hub.devices.pop(REMOTE_DEV), fake_hub.entities.pop(ACTION_UID)
+    fake_hub.network.update(OWNED)
+    fake_hub.network_log = [logged("joined", decision="admitted"), logged("left", rejoin=False)]
+    if how == "reconnect":
+        await fake_hub.drop()
+    else:
+        await hass.config_entries.async_reload(config_entry.entry_id)
+    await wait_for(hass, lambda: device(hass, config_entry, REMOTE_DEV) is None)
+    assert er.async_get(hass).async_get_entity_id("event", DOMAIN, ACTION_UID) is None
+    assert device(hass, config_entry, LIGHT_DEV) is not None
+
+    # It joins again.
+    await wait_for(hass, lambda: config_entry.runtime_data.connected)
+    fake_hub.devices[REMOTE_DEV], fake_hub.entities[ACTION_UID] = record, action
+    await fake_hub.push("devices", {"topic": "device_added", "device": record})
+    await fake_hub.push("entities", {"topic": "entity_added", "entity": action})
+    await wait_for(hass, lambda: device(hass, config_entry, REMOTE_DEV) is not None)
+    if hasattr(dr.DeletedDeviceEntry, "name_by_user"):  # Home Assistant 2025.7
+        assert device(hass, config_entry, REMOTE_DEV).name_by_user == "Bedside"
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+LEFT_LOG = [logged("left", rejoin=False)]
+
+
+@pytest.mark.parametrize(
+    ("network", "log", "api", "empty"),
+    [
+        (OWNED, [], "1.17", False),  # after a restore, or the hub restarted since
+        (OWNED, [*LEFT_LOG, logged("rejoined", decision="admitted")], "1.17", False),
+        (OWNED, [logged("left", rejoin=True)], "1.17", False),
+        (OWNED, [logged("aged_out")], "1.17", False),
+        ({"registry": {"state": "foreign"}}, LEFT_LOG, "1.17", False),
+        ({"registry": {"state": "unverified"}}, LEFT_LOG, "1.17", False),
+        ({}, LEFT_LOG, "1.17", False),
+        (OWNED, LEFT_LOG, "1.17", True),
+        (OWNED, LEFT_LOG, "1.3", False),
+    ],
+    ids=[
+        "not_logged",
+        "back",
+        "rejoins",
+        "aged_out",
+        "foreign",
+        "unverified",
+        "unknown_registry",
+        "empty_list",
+        "old_hub",
+    ],
+)
+async def test_missing_from_the_list_is_no_removal(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    network: dict[str, Any],
+    log: list[dict[str, Any]],
+    api: str,
+    empty: bool,
+) -> None:
+    await setup(hass, fake_hub, config_entry, api)
+    if empty:
+        fake_hub.devices, fake_hub.entities, fake_hub.states = {}, {}, {}
+    else:
+        fake_hub.devices.pop(REMOTE_DEV)
+        fake_hub.entities.pop(ACTION_UID)
+    fake_hub.network.update(network)
+    fake_hub.network_log = log
+    # `hub/system` is read after the check.
+    checks = len(fake_hub.calls("hub/system"))
+    await hass.config_entries.async_reload(config_entry.entry_id)
+    await wait_for(hass, lambda: len(fake_hub.calls("hub/system")) > checks)
+    await hass.async_block_till_done()
+    assert config_entry.runtime_data.connected
+    assert device(hass, config_entry, REMOTE_DEV) is not None
+    assert er.async_get(hass).async_get_entity_id("event", DOMAIN, ACTION_UID) is not None
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
 async def test_sleeping_device_did_not_wake_up(
     hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry
 ) -> None:

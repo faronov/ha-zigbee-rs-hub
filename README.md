@@ -466,7 +466,8 @@ has, and the integration maps them 1:1 onto HA platforms.
   pending: … will be removed when it wakes up (until …)", the device stays
   in HA with the repair issue **Removal of … is pending**, and goes from HA
   when the hub removed it (`device_removal`, `device_removed`; one the hub
-  removed while HA was disconnected from it goes at the reconnect). A device
+  removed while HA was disconnected from it goes at the reconnect, also one
+  that left by itself, if the hub's network log says so). A device
   that does not leave (an offline mains device, a sleeping one that did not
   wake up in time, a refusal: `remove_failed`) stays: Delete device shows
   the hub's reason and the repair issue **… could not be removed** offers
