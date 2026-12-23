@@ -487,10 +487,11 @@ has, and the integration maps them 1:1 onto HA platforms.
   When HA cannot know, it moves nothing and the repair issue **The same
   devices are on … and …** asks which hub has them, one issue for each pair
   of hubs: after a device was paired while HA was not running, after a hub
-  was replaced by an import, or with hub 0.4.1. **Delete device** removes a
-  device from the hub it is on; if the old hub still lists it, the message
-  says so and HA shows it there: delete it once more
-  (`zigbee_rs_hub.remove_device` returns that hub as `listed_by`).
+  was replaced by an import, after integration 0.14.0 or older ran again,
+  when a hub removed a device that two other hubs list, or with hub 0.4.1.
+  **Delete device** removes a device from the hub it is on; if the old hub
+  still lists it, the message says so and HA shows it there: delete it once
+  more (`zigbee_rs_hub.remove_device` returns that hub as `listed_by`).
 - **Hub events and logbook**: the device life cycle as the bus event
   `zigbee_rs_hub_event` (`device_id`, `device`, `name`, `type`,
   `config_entry_id`, details) with a logbook entry on the device:

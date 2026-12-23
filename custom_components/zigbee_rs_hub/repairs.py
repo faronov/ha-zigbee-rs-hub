@@ -166,6 +166,8 @@ class TwoHubsFlow(RepairsFlow):
         self._hubs = (str(data.get("hub_a")), str(data.get("hub_b")))
         self._to = ""
         self._devices: list[str] = []
+        # What the user was told a merge costs.
+        self._told: tuple[list[str], list[str]] = ([], [])
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         """The first step (its input is the issue's ID)."""
@@ -180,7 +182,7 @@ class TwoHubsFlow(RepairsFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             self._to = user_input["hub"]
-            self._devices = [d for d in user_input["devices"] if d in shared]
+            self._devices = [d for d in shared if d in user_input["devices"]]
             if self._devices:
                 return await self.async_step_confirm()
             errors["devices"] = "no_devices"
@@ -234,12 +236,18 @@ class TwoHubsFlow(RepairsFlow):
 
     async def _confirm(self, step_id: str, user_input: dict[str, Any] | None) -> RepairsFlowResult:
         owners = async_owners(self.hass)
-        if user_input is not None:
+        await owners.async_settled(*self._devices)
+        # As it is now: a device may have moved or gone while the form was open.
+        shared = owners.shared(*self._hubs)
+        if not set(self._devices) <= set(shared):
+            return await self.async_step_hubs()
+        lost, references = owners.merged(self._devices)
+        if user_input is not None and (lost, references) == self._told:
             await owners.async_choose(self._devices, self._to)
             if owners.shared(*self._hubs):
                 return await self.async_step_hubs()  # those that were deselected
             return self.async_create_entry(data={})
-        lost, references = owners.merged(self._devices)
+        self._told = (lost, references)
         labels = owners.hub_labels(*self._hubs)
         hub = labels[self._hubs.index(self._to)]
         other = labels[1 - self._hubs.index(self._to)]

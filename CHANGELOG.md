@@ -30,7 +30,8 @@ the hub firmware each version needs.
   move that a crash interrupts is completed at the next start.
 - **A repair issue asks when Home Assistant cannot know** which of two hubs
   has a device: it was paired with the other hub while Home Assistant was
-  not running, a hub was replaced by an import, or the hub is 0.4.1. One
+  not running, a hub was replaced by an import, 0.14.0 or older ran again,
+  a hub removed a device that two other hubs list, or the hub is 0.4.1. One
   issue for each pair of hubs; its **Fix** lets you pick the hub for all
   devices or some of them. Nothing moves before that, and nothing is deleted
   on either hub.

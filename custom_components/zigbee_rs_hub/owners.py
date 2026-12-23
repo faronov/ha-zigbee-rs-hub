@@ -28,7 +28,7 @@ from collections.abc import Iterable
 import inspect
 import logging
 import time
-from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_HOST, CONF_PORT, EVENT_HOMEASSISTANT_STARTED
@@ -128,8 +128,6 @@ class _Record(TypedDict):
     # Hubs that called the device available when it was decided against them:
     # that is no news until they said otherwise.
     stale: list[str]
-    # Of two device entries, the one that stays.
-    keep: NotRequired[str]
 
 
 class _Removed(TypedDict):
@@ -151,8 +149,12 @@ class DeviceOwners:
         self._removed: dict[str, _Removed] = {}
         # Devices that joined a hub which does not list them yet.
         self._joined: dict[str, str] = {}
-        # Moves under way, and removals that came meanwhile.
+        # Decided moves, made one after the other by one task; devices are in
+        # `_moving` until theirs is done. Each with its hub, and of two device
+        # entries the one that stays. Removals that came meanwhile.
+        self._queue: dict[str, tuple[str, str | None]] = {}
         self._moving: set[str] = set()
+        self._working = False
         self._dropped: set[tuple[str, str]] = set()
         self._idle: list[Any] = []
         # The hub a device joined that waits for the user (two device entries).
@@ -194,22 +196,24 @@ class DeviceOwners:
             devs = self._registered(device_id)
             if not devs:
                 continue
-            found = {e for dev in devs for e in device_entry_ids(dev)}
-            found |= {e.config_entry_id for e in self._entities(device_id)}
+            if len(devs) > 1 or len(device_entry_ids(devs[0])) > 1:
+                # Two hubs have it (again: an older version ran meanwhile). A
+                # merge is never repeated from here: it is decided anew.
+                del self._records[device_id]
+                continue
+            found = device_entry_ids(devs[0]) | {
+                e.config_entry_id for e in self._entities(device_id)
+            }
             strangers = {e for e in found if e and e != rec["owner"]}
-            if len(devs) == 1 and not strangers and self._linked(device_id, devs[0].id):
+            if not strangers and self._linked(device_id, devs[0].id):
                 rec["settled"] = True
                 continue
             if rec["settled"]:
-                if len(devs) > 1 or len(device_entry_ids(devs[0])) > 1:
-                    # An older version of the integration gave it to both again.
-                    del self._records[device_id]
-                    continue
                 known = [e for e in strangers if self._entry(e)]
                 if len(known) == 1:
                     rec["owner"] = known[0]
             rec["settled"] = False
-            self._repaired(device_id, rec["owner"], rec.get("keep"))
+            self._repaired(device_id, rec["owner"])
         now = time.time()
         for device_id, gone in list(self._removed.items()):
             holders = self._holders(device_id)
@@ -231,11 +235,11 @@ class DeviceOwners:
                     if any(
                         e.config_entry_id != entry.entry_id for e in self._entities(device_id)
                     ) or not self._linked(device_id, dev.id):
-                        self._repaired(device_id, entry.entry_id, None)
+                        self._repaired(device_id, entry.entry_id)
 
     @callback
-    def _repaired(self, device_id: str, to: str, keep: str | None) -> None:
-        name = self._move_registry(device_id, to, keep)
+    def _repaired(self, device_id: str, to: str) -> None:
+        name = self._move_registry(device_id, to)
         _LOGGER.info(
             "%s (%s) belongs to %s: a move that a restart interrupted is completed",
             name,
@@ -341,8 +345,7 @@ class DeviceOwners:
         if len(holders) == 1:
             return next(iter(holders))
         if not holders:
-            rec = self._records.get(device_id)
-            return rec["owner"] if rec else None
+            return None
         # Two (0.14.0 and older): the one with its working entities goes on.
         enabled = [e.config_entry_id for e in self._entities(device_id) if e.disabled_by is None]
         return max(sorted(holders), key=enabled.count)
@@ -365,11 +368,23 @@ class DeviceOwners:
 
     async def async_owner_name(self, hub: ZigbeeRsHub, device_id: str) -> str | None:
         """The other hub that has the device in the registry now, moves under way completed."""
-        await self._async_settled(device_id)
+        await self.async_settled(device_id)
         holders = self._holders(device_id) - {hub.entry.entry_id}
         if not self._tracked(device_id) or not holders:
             return None
         return self._hub_name(self.holder(device_id) or min(holders))
+
+    @callback
+    def undecided(self, hub: ZigbeeRsHub, device_id: str) -> str | None:
+        """The hubs that may have the device `hub` removed, when the user has to say which."""
+        gone = self._removed.get(device_id)
+        if (
+            gone is None
+            or gone["entry_id"] != hub.entry.entry_id
+            or self.holder(device_id) != hub.entry.entry_id
+        ):
+            return None
+        return ", ".join(sorted(self.hub_labels(*sorted(self._claims(device_id))))) or None
 
     def _hub_name(self, entry_id: str) -> str:
         if (hub := self._hubs.get(entry_id)) is not None:
@@ -426,6 +441,12 @@ class DeviceOwners:
         self.evaluate(device_id)
 
     @callback
+    def not_joined(self, hub: ZigbeeRsHub, device_id: str) -> None:
+        """`hub` admitted the device but does not have it (it is full, or removed it)."""
+        if self._joined.get(device_id) == hub.entry.entry_id:
+            del self._joined[device_id]
+
+    @callback
     def evaluate(self, device_id: str) -> None:
         """A hub's record of the device changed, or it joined one."""
         if not self.several or not self._tracked(device_id) or device_id in self._moving:
@@ -439,13 +460,13 @@ class DeviceOwners:
             gone = None
         holders = self._holders(device_id)
         if gone is not None and listed:
-            to = joined if joined in listed else self._pick(device_id, listed)
+            heir = joined if joined in listed else self._heir(device_id, listed)
             if not holders:
-                self._bring_back(device_id, gone["entry_id"], to)
-            elif holders == {gone["entry_id"]} and (to == joined or len(listed) == 1):
-                # Removed there, but a restart lost that.
+                self._bring_back(device_id, gone["entry_id"], heir or min(listed))
+            elif holders == {gone["entry_id"]} and heir is not None:
+                # Removed there: a restart lost that, or two hubs had it then.
                 self._joined.pop(device_id, None)
-                self._decide(device_id, to)
+                self._decide(device_id, heir)
                 return
         if joined in listed:
             if len(self._registered(device_id)) > 1 and not self.hass.is_running:
@@ -461,10 +482,16 @@ class DeviceOwners:
             self._look_again()
 
     @callback
-    def _pick(self, device_id: str, entry_ids: list[str]) -> str:
-        """Of hubs that list a device nobody has: the only one it is available on, else the first."""
+    def _heir(self, device_id: str, entry_ids: list[str]) -> str | None:
+        """Who of the hubs that list it gets a device its hub does not have any more.
+
+        `None`: it is available on more than one, the user is asked. (On none:
+        the first, it is as good as another.)
+        """
         available = [e for e in entry_ids if self._available(e, device_id)]
-        return available[0] if len(available) == 1 else min(entry_ids)
+        if len(entry_ids) == 1 or not available:
+            return min(entry_ids)
+        return available[0] if len(available) == 1 else None
 
     @callback
     def _merge_split(self, device_id: str, holders: set[str]) -> None:
@@ -493,14 +520,10 @@ class DeviceOwners:
         if not self._record(device_id, to):
             self._suggested[device_id] = to
             self._look_again()
-        elif device_id in self._moving:
-            self.hass.async_create_task(
-                self._async_move([device_id], to), f"{DOMAIN} device {device_id} moves"
-            )
 
     @callback
     def _record(self, device_id: str, to: str, *, ask: bool = True) -> bool:
-        """Note that the device is `to`'s (in `_moving`: if its entries have to move).
+        """Note that the device is `to`'s, and queue the move if its entries are not there.
 
         False: it has two device entries which both matter, and `ask`.
         """
@@ -525,10 +548,8 @@ class DeviceOwners:
             self._records[device_id] = rec
             self._save()
             return True
-        if keep is not None:
-            rec["keep"] = keep
         self._records[device_id] = rec
-        self._moving.add(device_id)
+        self._enqueue(device_id, to, keep)
         return True
 
     @callback
@@ -547,43 +568,62 @@ class DeviceOwners:
 
     # Moves
 
-    async def _async_move(self, device_ids: list[str], to: str) -> None:
-        """The devices' registry entries go to entry `to`, their entities start there."""
-        try:
-            await self._async_save()
-            for device_id in device_ids:
-                await self._async_move_one(device_id, to)
-        finally:
-            self._moving.difference_update(device_ids)
-            for waiter in self._idle:
-                if not waiter.done():
-                    waiter.set_result(None)
-            self._idle.clear()
+    @callback
+    def _enqueue(self, device_id: str, to: str, keep: str | None) -> None:
+        self._moving.add(device_id)
+        self._queue[device_id] = (to, keep)
+        if not self._working:
+            self._working = True
+            self.hass.async_create_task(self._async_work(), f"{DOMAIN} devices move")
 
-    async def _async_settled(self, device_id: str) -> None:
-        """The device's move under way, if any, is completed."""
-        while device_id in self._moving:
+    async def _async_work(self) -> None:
+        """Make the queued moves, and those that follow from them, one after the other."""
+        try:
+            while self._queue:
+                moves, self._queue = self._queue, {}
+                await self._async_save()
+                for device_id, (to, keep) in moves.items():
+                    sources = await self._async_move(device_id, to, keep)
+                    self._moving.discard(device_id)
+                    # May queue the device again.
+                    self._moved(device_id, to, sources)
+                self._wake()
+        finally:
+            self._working = False
+            self._moving.clear()
+            self._queue.clear()
+            self._wake()
+
+    @callback
+    def _wake(self) -> None:
+        for waiter in self._idle:
+            if not waiter.done():
+                waiter.set_result(None)
+        self._idle.clear()
+
+    async def async_settled(self, *device_ids: str) -> None:
+        """No move of the devices is under way."""
+        while not self._moving.isdisjoint(device_ids):
             waiter = self.hass.loop.create_future()
             self._idle.append(waiter)
             await waiter
 
-    async def _async_move_one(self, device_id: str, to: str) -> None:
+    async def _async_move(self, device_id: str, to: str, keep: str | None) -> set[str] | None:
+        """The device's registry entries go to entry `to`; returns whose they were."""
         sources = {e for dev in self._registered(device_id) for e in device_entry_ids(dev)}
         sources |= {e.config_entry_id for e in self._entities(device_id) if e.config_entry_id}
         sources.discard(to)
+        if self._entry(to) is None:  # deleted meanwhile
+            self._records.pop(device_id, None)
+            return None
         try:
-            if self._entry(to) is None:
-                return
             # First the running entities (their states become unavailable, as at
             # an unload): the other hub's take their place.
             await self._async_stop_entities(device_id, sources)
-            keep = (self._records.get(device_id) or {}).get("keep")
             name = self._move_registry(device_id, to, keep)
         except Exception:
             _LOGGER.exception("Could not move %s to %s", device_id, self._hub_name(to))
-            return
-        finally:
-            self._moving.discard(device_id)
+            return None
         if sources:
             _LOGGER.info(
                 "%s (%s) moved from %s to %s: its entities, names, areas and history go with it",
@@ -592,18 +632,26 @@ class DeviceOwners:
                 ", ".join(sorted(self._hub_name(e) for e in sources)),
                 self._hub_name(to),
             )
-        for entry_id in sources:
+        return sources
+
+    @callback
+    def _moved(self, device_id: str, to: str, sources: set[str] | None) -> None:
+        """The hubs take note of a move; then what happened to the device meanwhile."""
+        for entry_id in sources or ():
             if (hub := self._hubs.get(entry_id)) is not None:
                 hub.device_lost(device_id)
+        hub = self._hubs.get(to)
+        if sources is not None and hub is not None:
+            hub.device_gained(device_id)
         dropped = (to, device_id) in self._dropped
         self._dropped = {(e, d) for e, d in self._dropped if d != device_id}
-        if (hub := self._hubs.get(to)) is not None:
-            hub.device_gained(device_id)
-            if dropped and device_id not in hub.devices:
-                # Removed there while it moved.
-                if not self.released(hub, device_id):
-                    hub.forget_device(device_id)
-                return
+        if dropped and (hub is None or device_id not in hub.devices):
+            # Removed there while it moved, whether or not that hub is loaded still.
+            if not self._released(to, device_id):
+                reg = dr.async_get(self.hass)
+                if dev := find_device(reg, (DOMAIN, device_id), to):
+                    reg.async_remove_device(dev.id)
+            return
         self.evaluate(device_id)
 
     async def _async_stop_entities(self, device_id: str, sources: set[str]) -> None:
@@ -674,31 +722,33 @@ class DeviceOwners:
         """
         if not self.several or not self._tracked(device_id):
             return False
-        entry_id = hub.entry.entry_id
-        if self._joined.get(device_id) == entry_id:
-            del self._joined[device_id]
+        self.not_joined(hub, device_id)
         if device_id in self._moving:
-            self._dropped.add((entry_id, device_id))
+            self._dropped.add((hub.entry.entry_id, device_id))
             return True
+        return self._released(hub.entry.entry_id, device_id)
+
+    @callback
+    def _released(self, entry_id: str, device_id: str) -> bool:
         holders = self._holders(device_id)
         holder = self.holder(device_id)
         others = [e for e, h in self._hubs.items() if e != entry_id and device_id in h.devices]
         if holder not in (None, entry_id):
             if len(holders) > 1 and others == [holder]:
                 self._decide(device_id, holder)
-            self.evaluate(device_id)
-            return True
-        if others:
-            available = [e for e in others if self._available(e, device_id)]
-            if len(others) == 1 or len(available) == 1:
-                self._decide(device_id, available[0] if len(available) == 1 else others[0])
             else:
-                self._look_again()
+                self.evaluate(device_id)
             return True
+        if others and (heir := self._heir(device_id, others)) is not None:
+            self._decide(device_id, heir)
+            return True
+        # What was decided before says nothing about the hubs that are left.
         self._records.pop(device_id, None)
         self._removed[device_id] = {"entry_id": entry_id, "at": time.time()}
         self._save()
-        return False
+        if others:
+            self._look_again()
+        return bool(others)
 
     @callback
     def _bring_back(self, device_id: str, former: str, to: str) -> None:
@@ -732,7 +782,8 @@ class DeviceOwners:
         """A hub's config entry is deleted: hubs that list its devices get them."""
         entry_id = entry.entry_id
         self._titles[entry_id] = entry.title
-        moves: dict[str, list[str]] = {}
+        await self.async_settled(*self._moving)
+        moved = []
         for dev in dr.async_entries_for_config_entry(dr.async_get(self.hass), entry_id):
             for domain, device_id in dev.identifiers:
                 others = [
@@ -740,17 +791,20 @@ class DeviceOwners:
                 ]
                 if domain != DOMAIN or not self._tracked(device_id) or not others:
                     continue
-                if device_id in self._moving:
-                    continue
-                to = self._pick(device_id, others)
-                rec: _Record = {"owner": to, "settled": False, "stale": []}
-                if keep := self._keep(device_id, force=True):
-                    rec["keep"] = keep
-                self._records[device_id] = rec
-                self._moving.add(device_id)
-                moves.setdefault(to, []).append(device_id)
-        for to, device_ids in moves.items():
-            await self._async_move(device_ids, to)
+                heir = self._heir(device_id, others)
+                if heir is not None:
+                    self._records[device_id] = {"owner": heir, "settled": False, "stale": []}
+                else:
+                    # It has to go somewhere, nobody decided: the user is asked.
+                    self._records.pop(device_id, None)
+                    heir = min(others)
+                # Another hub's device entry that matters is not given up for
+                # the one of the hub that is deleted.
+                staying = [d.id for d in self._registered(device_id) if d.id != dev.id]
+                keep = (self._keep(device_id) or staying[0]) if staying else None
+                self._enqueue(device_id, heir, keep)
+                moved.append(device_id)
+        await self.async_settled(*moved)
         before = repr((self._records, self._removed))
         self._records = {d: r for d, r in self._records.items() if r["owner"] != entry_id}
         for rec in self._records.values():
@@ -779,6 +833,8 @@ class DeviceOwners:
         if len(holders) > 1:
             return (holders | available) - {holder} if available else set()
         rec = self._records.get(device_id)
+        if rec is not None and rec["owner"] != holder:
+            rec = None
         entry = self._entry(holder)
         if (rec is not None and holder in available) or (
             not early
@@ -790,15 +846,17 @@ class DeviceOwners:
         return available - {holder} - set(rec["stale"] if rec else ())
 
     @callback
+    def _pairs(self, device_id: str) -> list[tuple[str, str]]:
+        """The pairs of hubs to ask about: the one that has it, and each that may."""
+        order = [e.entry_id for e in self.hass.config_entries.async_entries(DOMAIN)]
+        first = self.holder(device_id) or ""
+        pairs = [sorted((first, c), key=order.index) for c in self._claims(device_id)]
+        return [(a, b) for a, b in pairs]
+
+    @callback
     def shared(self, first: str, second: str) -> list[str]:
         """The devices both hubs may have, by name."""
-        found = [
-            d
-            for d in self.listed()
-            if self._tracked(d)
-            and (holder := self.holder(d)) in (first, second)
-            and (second if holder == first else first) in self._claims(d)
-        ]
+        found = [d for d in self.listed() if (first, second) in self._pairs(d)]
         return sorted(found, key=lambda d: (self.device_name(d).casefold(), d))
 
     @callback
@@ -843,15 +901,10 @@ class DeviceOwners:
         return {a.id: a.name for a in ar.async_get(self.hass).async_list_areas()}
 
     async def async_choose(self, device_ids: Iterable[str], to: str) -> None:
-        """The user says that these devices are on hub `to`."""
-        moves = []
+        """The user says that these devices (none is moving) are on hub `to`."""
         for device_id in device_ids:
-            await self._async_settled(device_id)
             self._record(device_id, to, ask=False)
-            if device_id in self._moving:
-                moves.append(device_id)
-        # Also saves the choices that move nothing.
-        await self._async_move(moves, to)
+        await self.async_settled(*device_ids)
         self._refresh_issues()
 
     @callback
@@ -869,19 +922,14 @@ class DeviceOwners:
     def _refresh_issues(self) -> None:
         """One issue per pair of hubs that list the same devices."""
         pairs: dict[tuple[str, str], list[str]] = {}
-        order = [e.entry_id for e in self.hass.config_entries.async_entries(DOMAIN)]
         if self.several and self.hass.is_running:
             for device_id in self.listed():
                 if not self._tracked(device_id):
                     continue
-                claims = self._claims(device_id)
-                if not claims and self._claims(device_id, early=True):
+                if not self._claims(device_id) and self._claims(device_id, early=True):
                     self._look_again()
-                for claim in claims:
-                    first, second = sorted(
-                        (claim, self.holder(device_id) or claim), key=order.index
-                    )
-                    pairs.setdefault((first, second), []).append(device_id)
+                for pair in self._pairs(device_id):
+                    pairs.setdefault(pair, []).append(device_id)
         shown = set()
         for (first, second), device_ids in pairs.items():
             ident = f"{ISSUE_TWO_HUBS}_{first}_{second}"
@@ -927,7 +975,10 @@ def hub_of_device(hass: HomeAssistant, device_id: str) -> tuple[ZigbeeRsHub, str
     for entry in hass.config_entries.async_loaded_entries(DOMAIN):
         if entry.entry_id not in entry_ids:
             continue
+        hub = entry.runtime_data
         for domain, ident in dev.identifiers:
-            if domain == DOMAIN and ident in entry.runtime_data.devices:
-                return entry.runtime_data, ident
+            # Hubs may share the device entry (before HA 2026.8): the one whose
+            # entities it has.
+            if domain == DOMAIN and ident in hub.devices and hub.owns(ident):
+                return hub, ident
     return None

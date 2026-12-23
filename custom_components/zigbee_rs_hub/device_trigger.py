@@ -53,6 +53,7 @@ def _event_records(hass: HomeAssistant, device_id: str) -> list[tuple[ZigbeeRsHu
             (hub, rec)
             for rec in hub.entities.values()
             if rec.get("device") in idents
+            and hub.owns(rec["device"])
             and rec.get("platform") == "event"
             and not rec.get("orphaned")
         )

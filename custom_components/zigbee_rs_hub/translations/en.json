@@ -906,6 +906,9 @@
     "removed_listed_elsewhere": {
       "message": "{name} was removed from {hub}, but {other} still lists it from before it moved. It is shown there now: delete it once more to remove it from {other}."
     },
+    "removed_undecided": {
+      "message": "{name} was removed from {hub}, but {others} still list it and more than one of them may have it now. Home Assistant keeps it until you say which: a question about it appears in Settings > System > Repairs within a few minutes."
+    },
     "removal_cancel_unsupported": {
       "message": "Cancelling a removal needs hub firmware 0.4.4 or newer (API 1.6)."
     },

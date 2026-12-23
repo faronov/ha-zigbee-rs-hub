@@ -407,6 +407,9 @@ class ZigbeeRsHub:
             self._snapshot.set()
         elif topic == "device_network":
             self._device_network(event, seq)
+        elif topic == "device_limit":
+            # Admitted, but the hub is full: it does not take the device.
+            self.owners.not_joined(self, str(event.get("device")))
         elif topic in ("device_added", "device_updated"):
             dev = event.get("device")
             if isinstance(dev, dict) and dev.get("id"):
@@ -1174,6 +1177,16 @@ class ZigbeeRsHub:
                     "other": other,
                 },
             )
+        if (others := self.owners.undecided(self, device_id)) is not None:
+            raise ListedElsewhere(
+                translation_domain=DOMAIN,
+                translation_key="removed_undecided",
+                translation_placeholders={
+                    "name": name or self.owners.device_name(device_id),
+                    "hub": self.display_name,
+                    "others": others,
+                },
+            )
 
     async def async_remove_request(
         self, device_id: str, *, force: bool = False, cancel: bool = False
@@ -1197,6 +1210,8 @@ class ZigbeeRsHub:
             self.device_gone(device_id)
             if (other := await self.owners.async_owner_name(self, device_id)) is not None:
                 answer["listed_by"] = other
+            elif (others := self.owners.undecided(self, device_id)) is not None:
+                answer["listed_by"] = others
         return answer
 
     async def async_device_diagnostics(self, device_id: str) -> Any:

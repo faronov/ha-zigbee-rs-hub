@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import asynccontextmanager
 import copy
 from dataclasses import dataclass, field
 import json
@@ -844,17 +845,24 @@ async def test_split_and_both_hubs_claim_it(pair: Pair) -> None:
     assert pair.temperature == "25.5"
 
 
-async def refer_to(hass: HomeAssistant, device_id: str) -> None:
-    """An automation that names the device in a template only."""
-    template = "{{ device_attr('DEVICE', 'name') }}".replace("DEVICE", device_id)
-    config = {
-        "id": "on_hub_b",
-        "alias": "Sensor on hub B",
-        "trigger": {"platform": "event", "event_type": "never"},
-        "condition": {"condition": "template", "value_template": template},
-        "action": [],
-    }
-    assert await async_setup_component(hass, "automation", {"automation": [config]})
+async def refer_to(hass: HomeAssistant, *device_ids: str) -> None:
+    """Automations that name a device each, in a template only."""
+    configs = [
+        {
+            "id": f"names_{device_id}",
+            "alias": f"Names {device_id}",
+            "trigger": {"platform": "event", "event_type": "never"},
+            "condition": {
+                "condition": "template",
+                "value_template": "{{ device_attr('DEVICE', 'name') }}".replace(
+                    "DEVICE", device_id
+                ),
+            },
+            "action": [],
+        }
+        for device_id in device_ids
+    ]
+    assert await async_setup_component(hass, "automation", {"automation": configs})
     await hass.async_block_till_done()
 
 
@@ -1268,6 +1276,196 @@ async def test_two_hubs_of_the_same_name(pair: Pair) -> None:
     assert issue is not None
     names = {issue.translation_placeholders[k] for k in ("hub_a", "hub_b")}
     assert names == {f"My hub (127.0.0.1:{h.port})" for h in (pair.a, pair.b)}
+
+
+@asynccontextmanager
+async def slow_saves(pair: Pair) -> AsyncGenerator[Callable[[], Awaitable[None]]]:
+    """Every save of a decision waits for `await save()`: things happen meanwhile."""
+    owners = async_owners(pair.hass)
+    real, waiting, go = owners._async_save, asyncio.Semaphore(0), asyncio.Semaphore(0)
+
+    async def slow() -> None:
+        waiting.release()
+        await go.acquire()
+        await real()
+
+    async def save() -> None:
+        async with asyncio.timeout(5):
+            await waiting.acquire()
+        go.release()
+        await asyncio.sleep(0.05)
+
+    with patch.object(owners, "_async_save", slow):
+        yield save
+        for _ in range(9):  # those that are left
+            go.release()
+        await pair.hass.async_block_till_done()
+
+
+async def send(pair: Pair, hub: FakeHub, *events: dict[str, Any]) -> None:
+    """Events of a hub, handled while a save waits."""
+    for event in events:
+        group = "network" if event["topic"].startswith("device_n") else "devices"
+        await hub.push(group, event)
+    entry = pair.entry_a if hub is pair.a else pair.entry_b
+    async with asyncio.timeout(5):
+        while entry.runtime_data.seq < hub.seq:  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
+
+
+def joined(name: str = "joined") -> dict[str, Any]:
+    event = {"topic": "device_network", "event": name, "decision": "admitted"}
+    return {**event, "device": SENSOR_DEV, "time": time.time()}
+
+
+REMOVED = {"topic": "device_removed", "id": SENSOR_DEV}
+
+
+async def test_back_and_removed_while_it_moves(pair: Pair) -> None:
+    """It joins hub B, rejoins hub A, and hub A removes it, all before the first save ended."""
+    async with slow_saves(pair) as save:
+        pair.put(pair.b, -10, 25.5)
+        added = {"topic": "device_added", "device": pair.b.devices[SENSOR_DEV]}
+        await send(pair, pair.b, joined(), added)
+        await send(pair, pair.a, joined("rejoined"))
+        await save()
+        pair.drop(pair.a)
+        await send(pair, pair.a, REMOVED)
+    pair.assert_on(pair.entry_b)
+    await pair.push_all(pair.b, "device_added")
+    assert pair.temperature == "25.5"
+
+
+async def test_removed_by_a_hub_that_unloads_while_it_moves(pair: Pair) -> None:
+    async with slow_saves(pair):
+        pair.put(pair.b, -10, 25.5)
+        added = {"topic": "device_added", "device": pair.b.devices[SENSOR_DEV]}
+        await send(pair, pair.b, joined(), added)
+        pair.drop(pair.b)
+        await send(pair, pair.b, REMOVED)
+        await pair.hass.config_entries.async_unload(pair.entry_b.entry_id)
+    pair.assert_on(pair.entry_a)
+    assert pair.temperature == "21.4"
+
+
+async def test_admitted_by_a_full_hub_and_imported_later(pair: Pair) -> None:
+    await pair.admit(pair.b)
+    await pair.b.push("network", {"topic": "device_limit", "device": SENSOR_DEV, "limit": 2})
+    pair.put(pair.b, 0, 25.5, interview="imported")
+    await pair.push_all(pair.b, "device_added")
+    pair.assert_on(pair.entry_a)
+    assert await pair.issue() is not None
+
+
+async def test_removed_while_the_user_is_asked(pair: Pair) -> None:
+    """The form is confirmed after the chosen hub removed the device."""
+    pair.put(pair.b, -10, 25.5)
+    await pair.reconnect(pair.b)
+    flow = await pair.fix(hub=pair.entry_b.entry_id)
+    await pair.remove(pair.b)
+    flow = await repairs_flow_manager(pair.hass).async_configure(flow["flow_id"], {})
+    assert (flow["type"], flow.get("reason")) == ("abort", "settled")
+    pair.assert_on(pair.entry_a)
+    assert pair.temperature == "21.4"
+
+
+async def test_the_same_device_chosen_twice(pair: Pair) -> None:
+    pair.put(pair.b, -10, 25.5)
+    await pair.reconnect(pair.b)
+    flow = await pair.fix(hub=pair.entry_b.entry_id, devices=[SENSOR_DEV, SENSOR_DEV])
+    async with asyncio.timeout(5):
+        flow = await repairs_flow_manager(pair.hass).async_configure(flow["flow_id"], {})
+    assert flow["type"] == "create_entry"
+    pair.assert_on(pair.entry_b)
+
+
+async def test_split_again_by_an_older_version(pair: Pair) -> None:
+    """A decision never merges device entries that appeared after it."""
+    await pair.join(pair.b, -10, 25.5)
+    await pair.unload()
+    devs = dr.async_get(pair.hass)
+    dup = devs.async_get_or_create(
+        config_entry_id=pair.entry_a.entry_id, identifiers={(DOMAIN, SENSOR_DEV)}, name="Sensor"
+    )
+    if dup.id == pair.device_id:
+        pytest.skip("hubs share one device entry before Home Assistant 2026.8")
+    devs.async_update_device(dup.id, name_by_user="Second")
+    await pair.restart()
+    assert devs.async_get(dup.id).name_by_user == "Second"
+    assert devs.async_get(pair.device_id).name_by_user == "Balcony sensor"
+    assert await pair.issue() is not None
+
+
+async def test_the_old_hub_deleted_while_both_entries_matter(pair: Pair) -> None:
+    """The entry of the hub that stays, and the automation that names it, stay."""
+    dup = await split(pair)
+    if dup is None:
+        pytest.skip("hubs share one device entry before Home Assistant 2026.8")
+    await refer_to(pair.hass, pair.device_id, dup.id)
+    await pair.set_up(pair.entry_a, pair.entry_b)
+    await pair.hass.config_entries.async_remove(pair.entry_a.entry_id)
+    await pair.hass.async_block_till_done()
+    assert dr.async_get(pair.hass).async_get(pair.device_id) is None
+    pair.device_id = dup.id
+    pair.assert_on(pair.entry_b)
+    assert pair.temperature == "25.5"
+
+
+async def test_requests_for_a_shared_entry_go_to_its_hub(pair: Pair) -> None:
+    """Before Home Assistant 2026.8 both hubs were in the one device entry."""
+    if await split(pair) is not None:
+        pytest.skip("one device entry per hub since Home Assistant 2026.8")
+    ents = er.async_get(pair.hass)
+    for uid in SENSOR_UIDS:
+        ents.async_update_entity(pair.entity_id(uid), config_entry_id=pair.entry_b.entry_id)
+    await pair.set_up(pair.entry_a, pair.entry_b)
+    await pair.hass.services.async_call(
+        DOMAIN,
+        "remove_device",
+        {"device_id": pair.device_id, "force": True},
+        blocking=True,
+        return_response=True,
+    )
+    assert pair.b.calls("devices/remove") and not pair.a.calls("devices/remove")
+
+
+@pytest.mark.parametrize("how", ["device", "entry"])
+async def test_removed_and_two_other_hubs_list_it(pair: Pair, how: str) -> None:
+    """Nobody knows which of them has it: it stays as it is, and the user is asked."""
+    hass, c = pair.hass, FakeHub()
+    c.coordinator_ieee = "00124b0099887766"
+    c.devices, c.entities, c.states = {}, {}, {}
+    pair.put(c, -10, 23.0)
+    pair.put(pair.b, -10, 25.5)
+    await pair.reconnect(pair.b)
+    await c.start()
+    entry_c = make_entry(c, "Hub C")
+    entry_c.add_to_hass(hass)
+    await pair.set_up(entry_c)
+    # Hub A has it, whatever the others say.
+    await pair.admit(pair.a, event="rejoined")
+    (dev,) = pair.devices()
+    if how == "device":
+        with pytest.raises(ListedElsewhere) as exc:
+            await async_remove_config_entry_device(hass, pair.entry_a, dev)
+        assert exc.value.translation_key == "removed_undecided"
+        assert exc.value.translation_placeholders["others"] == "Hub B, Hub C"
+        pair.assert_on(pair.entry_a)
+    else:
+        await hass.config_entries.async_remove(pair.entry_a.entry_id)
+        await hass.async_block_till_done()
+        assert dr.async_get(hass).async_get(dev.id).name_by_user == "Balcony sensor"
+    owners = async_owners(hass)
+    await wait_for(hass, lambda: getattr(owners, "_timer", None) is None)
+    asked = [i for i in ir.async_get(hass).issues.values() if "two_hubs" in i.issue_id]
+    assert asked and all(SENSOR_DEV in owners.shared(*i.data.values()) for i in asked)
+    # The answer settles all of it.
+    await owners.async_choose([SENSOR_DEV], pair.entry_b.entry_id)
+    pair.assert_on(pair.entry_b)
+    assert pair.temperature == "25.5"
+    assert not [i for i in ir.async_get(hass).issues.values() if "two_hubs" in i.issue_id]
+    await hass.config_entries.async_unload(entry_c.entry_id)
+    await c.stop()
 
 
 def registries(hass: HomeAssistant) -> str:
