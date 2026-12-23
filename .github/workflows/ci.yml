@@ -62,9 +62,10 @@ jobs:
         # integration supports (hub 0.4.2 is API 1.4: a restore answers the
         # replaced network's backup as a summary, `previous_backup`), hub
         # 0.4.4 (API 1.6: device removal waits for the device), hub 0.5.0
-        # (API 1.10: crash reports, install codes, storage state) and hub 0.6.0
-        # (API 1.11: network health, catalog modes, the store's error state).
-        hub_ref: ${{ fromJSON((inputs.hub_ref || vars.HUB_REF) && format('["{0}"]', inputs.hub_ref || vars.HUB_REF) || '["hub-v0.4.1", "hub-v0.4.2", "hub-v0.4.4", "hub-v0.5.0", "hub-v0.6.0"]') }}
+        # (API 1.10: crash reports, install codes, storage state), hub 0.6.0
+        # (API 1.11: network health, catalog modes, the store's error state) and
+        # hub 0.7.4 (API 1.16: no Permit join without a network, alarm panel).
+        hub_ref: ${{ fromJSON((inputs.hub_ref || vars.HUB_REF) && format('["{0}"]', inputs.hub_ref || vars.HUB_REF) || '["hub-v0.4.1", "hub-v0.4.2", "hub-v0.4.4", "hub-v0.5.0", "hub-v0.6.0", "hub-v0.7.4"]') }}
     env:
       HUB_REF: ${{ matrix.hub_ref }}
       HUBCTL: ${{ github.workspace }}/zigbee-rs-hub/target/debug/hubctl

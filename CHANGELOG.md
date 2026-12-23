@@ -10,55 +10,47 @@ the hub firmware each version needs.
 
 ## Unreleased
 
-- **Home Assistant 2025.6 or newer is required** (was 2025.1). The
-  integration never loaded on 2025.1 to 2025.5: it registers administrator
-  actions with a response, which Home Assistant has from 2025.6 on.
-- **Repairs work on Home Assistant 2025.6 to 2026.5.** Their **Fix** button
-  showed an empty confirmation there, closed the issue and did nothing: no
-  re-interview, no forced removal, no catalog retry, no crash report.
-- **A device that moves to another hub keeps its entities.** With two hubs
-  in Home Assistant, a device that left hub A and joined hub B showed up on
-  hub B without its sensors (only disabled diagnostic entities) while hub A
-  still listed it: both hubs' entities have the same unique IDs, and Home
-  Assistant kept them for hub A. Now the device and its entities move to
-  the hub it joins, with their entity IDs, names, areas, labels, disabled
-  state, history and automations, without a restart, and back the same way.
-  Only a join (the hub's `device_network` event, hub 0.4.2; a Green Power
-  device's pairing), its removal from its hub or the deletion of that hub's
-  entry moves a device: not what a hub says about when it was heard, nor
-  the order in which the hubs load. The decision is stored at once, and a
-  move that a crash interrupts is completed at the next start.
-- **A repair issue asks when Home Assistant cannot know** which of two hubs
-  has a device: it was paired with the other hub while Home Assistant was
-  not running, a hub was replaced by an import, 0.14.0 or older ran again,
-  a hub removed a device that two other hubs list, or the hub is 0.4.1. One
-  issue for each pair of hubs; its **Fix** lets you pick the hub for all
-  devices or some of them. Nothing moves before that, and nothing is deleted
-  on either hub.
+## 0.15.0 (2026-12-24)
+
+For Home Assistants with two hubs. It needs Home Assistant 2025.6 or newer,
+and no new hub: hub 0.7.4 (API 1.16; [zigbee-rs-hub 0.7.4](https://github.com/faronov/zigbee-rs-hub/releases/tag/hub-v0.7.4))
+is enough for all but the last point. With one hub, your devices and entities
+stay as they are.
+
+**With hub 0.7.4 already**
+
+- **A device that moves to another hub keeps its entities**: entity IDs,
+  names, areas, labels, disabled state, history and automations, without a
+  restart. Pair it with the new hub, that is all. Until now it showed up
+  there without its sensors. (Hub 0.4.2 or newer.)
+- **A repair issue asks when Home Assistant cannot know** which hub has a
+  device, for example because you paired it while Home Assistant was not
+  running, or with hub 0.4.1. Its **Fix** lets you pick the hub. Nothing
+  moves before that, and nothing is deleted on either hub.
 - **A device that 0.14.0 or older gave to both hubs** is put together at the
-  first start, when one hub says that it left and the other has it. If you
-  set up both of its device entries, or automations, scripts or scenes refer
-  to both, the repair issue asks first and says what changes. Dashboards are
-  not checked.
-- **A device that left its hub by itself while Home Assistant was not
-  connected** goes from Home Assistant at the next connection, when the hub
-  removed it (the hub release after 0.7.4; EmberZNet radios cannot tell) and
-  its network log says that it left. A device that is only missing from the
-  hub's list stays: the hub may withhold its records, or was restored and
-  has not heard the device yet.
+  first start when one hub says that it left. If you set up both of its
+  device entries, or automations, scripts or scenes refer to both, the
+  repair issue asks first and says what changes. Dashboards are not checked.
+- **Delete device**, actions, device triggers, diagnostics, repairs and the
+  firmware and picture entities follow the hub the device is on. Removing it
+  from the other hub leaves its entities alone.
 - **Groups with the same number on two hubs** both work. Until now only one
-  of them had entities, and those switched the group of the hub that loaded
-  first, so after a restart they could control the other hub's lights. Now the existing entities stay with the hub they have in Home
-  Assistant's registry, and the other hub's group gets its own. **If you had
-  this**, check which lights your existing group entity switches, and the
-  automations that use it: it may be the other hub's group you meant. Nothing changes for
-  groups on one hub only.
-- Removing a device from one hub leaves the other's entities alone, and
-  **Delete device** acts on the hub it is on and says when the other one
-  still lists it. Services, device triggers, diagnostics, repairs, the
-  offline count, firmware and picture entities follow the same hub. A device
-  removed from one hub before it joins the other keeps its name, area and
-  labels too (Home Assistant 2025.7 and newer).
+  of them had entities, and after a restart those could control the other
+  hub's lights. **If you had this**, check which lights your existing group
+  entity switches, and the automations that use it: it stays with the hub it
+  has in Home Assistant's registry, and the other hub's group gets its own.
+- **Repairs work on Home Assistant 2025.6 to 2026.5.** Their **Fix** button
+  closed the issue there and did nothing.
+- **Home Assistant 2025.6 or newer is required** (was 2025.1). The
+  integration never loaded on 2025.1 to 2025.5.
+
+**With the hub's next release**
+
+- **A device that leaves its hub by itself goes from Home Assistant at
+  once**, or at the next connection if Home Assistant was not connected
+  (faronov/zigbee-rs-hub#443; ZRHP and ZNP radios, EmberZNet ones cannot
+  tell). With hub 0.7.4 it stays on the old hub, unavailable, until it joins
+  the other hub or you delete it.
 
 ## 0.14.0 (2026-12-22)
 
