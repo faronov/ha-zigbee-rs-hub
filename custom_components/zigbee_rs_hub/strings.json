@@ -887,7 +887,7 @@
   },
   "exceptions": {
     "unknown_device": {
-      "message": "Device {device_id} is not a device of a loaded zigbee-rs hub."
+      "message": "Device {device_id} is not a device of a loaded zigbee-rs hub, or is a group of more than one."
     },
     "no_hub": {
       "message": "No zigbee-rs hub is loaded."

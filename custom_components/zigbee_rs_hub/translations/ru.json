@@ -887,7 +887,7 @@
   },
   "exceptions": {
     "unknown_device": {
-      "message": "Устройство {device_id} не принадлежит загруженному хабу zigbee-rs."
+      "message": "Устройство {device_id} не принадлежит загруженному хабу zigbee-rs или это группа сразу нескольких хабов."
     },
     "no_hub": {
       "message": "Ни один хаб zigbee-rs не загружен."

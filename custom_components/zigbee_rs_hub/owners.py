@@ -56,6 +56,7 @@ STORAGE_VERSION = 1
 ISSUE_TWO_HUBS = "two_hubs"
 # How long a removed device can still come back on another hub as itself.
 _REMOVED_KEPT = 30 * 86400.0
+GROUP_DEVICES = "grp:"
 # Devices named in an issue at most.
 _LIST_MAX = 20
 
@@ -305,6 +306,25 @@ class DeviceOwners:
     def _tracked(device_id: str) -> bool:
         # Group devices (`grp:0001`) are each hub's own, whatever their ID.
         return device_id.startswith(("zb:", "gp:"))
+
+    @callback
+    def unique_id(self, hub: ZigbeeRsHub, platform: str, uid: str) -> str:
+        """The unique ID in Home Assistant of `hub`'s entity `uid`.
+
+        `uid` itself, except for a group's entity while another hub has one
+        with that ID (both number their groups from 1): the hub's config entry
+        ID comes before it then. The entity registry decides, not the order in
+        which the hubs load, and an ID once given stays.
+        """
+        if not uid.startswith(GROUP_DEVICES):
+            return uid
+        reg = er.async_get(self.hass)
+        entry_id = hub.entry.entry_id
+        own = f"{entry_id}_{uid}"
+        if entity_id := reg.async_get_entity_id(platform, DOMAIN, uid):
+            ent = reg.async_get(entity_id)
+            return uid if ent is not None and ent.config_entry_id == entry_id else own
+        return own if reg.async_get_entity_id(platform, DOMAIN, own) else uid
 
     def _entry(self, entry_id: str) -> ConfigEntry | None:
         entry = self.hass.config_entries.async_get_entry(entry_id)
@@ -986,13 +1006,16 @@ def hub_of_device(hass: HomeAssistant, device_id: str) -> tuple[ZigbeeRsHub, str
     if dev is None:
         return None
     entry_ids = device_entry_ids(dev)
-    for entry in hass.config_entries.async_loaded_entries(DOMAIN):
-        if entry.entry_id not in entry_ids:
-            continue
-        hub = entry.runtime_data
-        for domain, ident in dev.identifiers:
-            # Hubs may share the device entry (before HA 2026.8): the one whose
-            # entities it has.
-            if domain == DOMAIN and ident in hub.devices and hub.owns(ident):
-                return hub, ident
-    return None
+    found = [
+        (entry.runtime_data, ident)
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN)
+        if entry.entry_id in entry_ids
+        for domain, ident in dev.identifiers
+        # Hubs may share the device entry (before HA 2026.8): the one whose
+        # entities it has.
+        if domain == DOMAIN
+        and ident in entry.runtime_data.devices
+        and entry.runtime_data.owns(ident)
+    ]
+    # Two: a group number both hubs use, nothing says which group is meant.
+    return found[0] if len(found) == 1 else None
