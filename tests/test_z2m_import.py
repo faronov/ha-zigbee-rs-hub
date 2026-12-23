@@ -13,7 +13,7 @@ from custom_components.zigbee_rs_hub import z2m_import
 from custom_components.zigbee_rs_hub.const import DOMAIN
 from custom_components.zigbee_rs_hub.hub import find_device
 from homeassistant.core import Context, HomeAssistant
-from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 
 from .fake_hub import FakeHub
@@ -418,21 +418,23 @@ def supervisor(
 ) -> None:
     """A Supervisor installation; `new_api`: HA 2026.4+ with `get_addons_list`."""
     from homeassistant.components import hassio
-    from homeassistant.components.hassio import HassioNotReadyError
+
+    # HA 2026.6 and newer.
+    not_ready = getattr(hassio, "HassioNotReadyError", HomeAssistantError)
 
     def value(v):
         def get(_hass):
             if v is None:
-                raise HassioNotReadyError
+                raise not_ready
             return v
 
         return get
 
     monkeypatch.setattr(z2m_import, "is_hassio", lambda _hass: True)
     if new_api:
-        monkeypatch.setattr(hassio, "get_addons_list", value(addons_list))
+        monkeypatch.setattr(hassio, "get_addons_list", value(addons_list), raising=False)
     else:
-        monkeypatch.delattr(hassio, "get_addons_list")
+        monkeypatch.delattr(hassio, "get_addons_list", raising=False)
     monkeypatch.setattr(hassio, "get_supervisor_info", value(supervisor_info))
     monkeypatch.setattr(hassio, "get_addons_info", value(addons_info))
 

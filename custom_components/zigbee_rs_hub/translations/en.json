@@ -818,6 +818,36 @@
         }
       }
     },
+    "two_hubs": {
+      "title": "The same devices are on {hub_a} and {hub_b}",
+      "fix_flow": {
+        "step": {
+          "hubs": {
+            "title": "Which hub has these devices now?",
+            "description": "{hub_a} and {hub_b} both list {count} device(s), and nothing told Home Assistant which hub has them: they were paired with another hub while Home Assistant was not running, or a hub was replaced by an import. A device is on the network of one hub only.\n\nChoose the hub they are on now. Deselect devices that are on the other hub: you are asked about them next.",
+            "data": {
+              "hub": "The devices are on",
+              "devices": "Devices"
+            }
+          },
+          "confirm": {
+            "title": "Move to {hub}?",
+            "description": "{count} device(s) belong to {hub} from now on:\n\n{devices}\n\nThey keep their entities, entity IDs, names, areas, labels, history and automations.\n\nNothing is deleted on {other}: it keeps them in its own list, and Home Assistant does not show them there any more. Remove them in the web UI of {other} when you no longer need them there. If one of them joins {other} again, it moves back by itself."
+          },
+          "confirm_merge": {
+            "title": "Move to {hub}?",
+            "description": "{count} device(s) belong to {hub} from now on:\n\n{devices}\n\nThey keep their entities, entity IDs and history.\n\nHome Assistant has some of them twice, and you set up both. Only one of the two stays, with its own name and area where it has them. These go:\n\n{lost}\n\nThese automations and scripts refer to one that goes, or are disabled and cannot be checked. Open them afterwards and select the device again where it is missing:\n\n{references}\n\nNothing is deleted on {other}: it keeps the devices in its own list, and Home Assistant does not show them there any more."
+          }
+        },
+        "error": {
+          "no_devices": "Select at least one device.",
+          "removed_there": "That hub removed at least one of these devices, so they are not on it. Choose the other hub, or deselect devices."
+        },
+        "abort": {
+          "settled": "It is clear by now which hub has the devices. Nothing is left to do."
+        }
+      }
+    },
     "store_almost_full": {
       "title": "The storage of {hub} is almost full",
       "description": "The zigbee-rs hub {hub} has used {fill_pct} % of the room for its records ({used} of {capacity}). When it is full, the hub no longer saves new devices: a device paired then works until the hub restarts and is gone after it. Changes of devices, last values, rules and settings that would take more room are not saved either (frame counters and the network still are). Remove devices you no longer use to make room.\n\nThis issue goes when the storage is below 75 % again."
@@ -873,6 +903,12 @@
     },
     "removal_failed": {
       "message": "{name} was not removed: {message}. It stays; open the issue “{name} could not be removed” in Settings to force its removal."
+    },
+    "removed_listed_elsewhere": {
+      "message": "{name} was removed from {hub}, but {other} still lists it from before it moved. It is shown there now: delete it once more to remove it from {other}."
+    },
+    "removed_undecided": {
+      "message": "{name} was removed from {hub}, but {others} still list it and more than one of them may have it now. Home Assistant keeps it until you say which: a question about it appears in Settings > System > Repairs within a few minutes."
     },
     "removal_cancel_unsupported": {
       "message": "Cancelling a removal needs hub firmware 0.4.4 or newer (API 1.6)."

@@ -12,6 +12,7 @@ import yaml
 
 from custom_components.zigbee_rs_hub import const
 import homeassistant
+from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 
 COMPONENT = Path(__file__).parent.parent / "custom_components" / "zigbee_rs_hub"
 STRINGS = json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))
@@ -55,6 +56,9 @@ FLAT_EN = flatten(EN)
 FLAT_RU = flatten(RU)
 
 
+@pytest.mark.skipif(
+    (MAJOR_VERSION, MINOR_VERSION) < (2026, 10), reason="HA worded its common strings differently"
+)
 def test_en_is_strings_resolved() -> None:
     """translations/en.json is strings.json with HA's common references resolved."""
     assert FLAT_EN.keys() == FLAT_STRINGS.keys()

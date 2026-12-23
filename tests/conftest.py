@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -25,6 +26,12 @@ def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
 @pytest.fixture(autouse=True)
 def local_sockets(socket_enabled: None) -> None:
     """The fake hub listens on 127.0.0.1 (HA's plugin allows only that host)."""
+
+
+@pytest.fixture(autouse=True)
+def storage(hass_storage: dict[str, Any]) -> dict[str, Any]:
+    """HA's `.storage` in memory: what a test stores does not reach the next one."""
+    return hass_storage
 
 
 @pytest.fixture(autouse=True)

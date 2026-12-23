@@ -26,7 +26,7 @@ from pytest_homeassistant_custom_component.common import (
     async_mock_service,
 )
 
-from custom_components.zigbee_rs_hub import async_remove_config_entry_device
+from custom_components.zigbee_rs_hub import async_remove_config_entry_device, const
 from custom_components.zigbee_rs_hub.api import API_ALARM, api_has
 from custom_components.zigbee_rs_hub.const import CONF_PATH, DOMAIN, EVENT_ACTION, EVENT_HUB
 from custom_components.zigbee_rs_hub.hub import RemovalIncomplete, find_device
@@ -483,6 +483,80 @@ async def test_hubctl_delete_device(hass: HomeAssistant) -> None:
         await hass.async_block_till_done()
     finally:
         await hub.stop()
+
+
+async def test_hubctl_device_moves_between_two_hubs(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two hubs list the same plugs: only a join, as each backend reports it, moves one."""
+    monkeypatch.setattr(const, "TWO_HUBS_DELAY", 0.1)
+    hubs = [Hubctl(_free_port(), "--sim-devices") for _ in range(2)]
+    plug = PLUG2.rsplit(":", 2)[0]
+    try:
+        entries = []
+        for hub in hubs:
+            await hub.start()
+            entry = MockConfigEntry(
+                domain=DOMAIN,
+                title=f"hubctl {hub.port}",
+                data={
+                    CONF_HOST: "127.0.0.1",
+                    CONF_PORT: hub.port,
+                    CONF_TOKEN: "e2e",
+                    CONF_PATH: "/api",
+                },
+            )
+            entry.add_to_hass(hass)
+            if entry.state is ConfigEntryState.NOT_LOADED:
+                await hass.config_entries.async_setup(entry.entry_id)
+            await _wait(
+                hass,
+                lambda e=entry: (
+                    e.runtime_data.devices.get(plug, {}).get("interview") == "complete"
+                    and PLUG2 in e.runtime_data.entities
+                ),
+            )
+            entries.append(entry)
+        first, second = entries
+
+        def owner() -> MockConfigEntry | None:
+            ent = er.async_get(hass).async_get_entity_id("switch", DOMAIN, PLUG2)
+            found = er.async_get(hass).async_get(ent) if ent else None
+            state = hass.states.get(ent) if ent else None
+            if found is None or state is None or state.attributes.get("restored"):
+                return None
+            return next(e for e in entries if e.entry_id == found.config_entry_id)
+
+        def asked() -> bool:
+            return any("two_hubs" in i.issue_id for i in ir.async_get(hass).issues.values())
+
+        # The simulated devices are in the radios' lists: nobody saw them join.
+        await _wait(hass, asked)
+        assert owner() is first
+
+        if api_has(second.runtime_data.info.get("api_version"), (1, 4)):  # `device_network`
+            join = {
+                "device": plug,
+                "how": "secured",
+                "nwk": second.runtime_data.devices[plug]["nwk"],
+            }
+            await second.runtime_data.async_request("sim/join", **join, denied=True)
+            await asyncio.sleep(0.5)
+            await hass.async_block_till_done()
+            assert owner() is first
+            for entry in (second, first, second):  # each still lists it
+                await entry.runtime_data.async_request("sim/join", **join)
+                await _wait(hass, lambda e=entry: owner() is e)
+                switch = er.async_get(hass).async_get_entity_id("switch", DOMAIN, PLUG2)
+                await hass.services.async_call(
+                    "switch", "toggle", {"entity_id": switch}, blocking=True
+                )
+        for entry in entries:
+            await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+    finally:
+        for hub in hubs:
+            await hub.stop()
 
 
 @z2m_devices

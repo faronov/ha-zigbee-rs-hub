@@ -546,6 +546,8 @@ class FakeHub:
         self.sockets: list[tuple[web.WebSocketResponse, dict[int, set[str]]]] = []
         self.connections = 0
         self.seq = 0
+        # The Green Power pairing window.
+        self.gp_open = False
         self.port = 0
         self._runner: web.AppRunner | None = None
         self._site: web.TCPSite | None = None
@@ -945,6 +947,8 @@ class FakeHub:
             snap = self.snapshot() if topics != {"catalog"} else {"topic": "snapshot"}
             if "network" in topics:
                 snap["network"] = copy.deepcopy(self.network)
+            if "gp" in topics:
+                snap["gp_commissioning"] = {"open": self.gp_open}
             await ws.send_json({"type": "event", "id": rid, "seq": self.seq, "event": snap})
         elif kind == "entities/command":
             if error := self.command_errors.get(req["uid"]):

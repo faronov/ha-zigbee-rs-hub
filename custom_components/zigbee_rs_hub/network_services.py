@@ -9,13 +9,14 @@ import voluptuous as vol
 from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
 
 from . import bindings, z2m_import
 from .api import HubApiError
 from .const import ATTR_CONFIG_ENTRY_ID, ATTR_DURATION, DOMAIN, PERMIT_JOIN_DEFAULT
 from .hub import ZigbeeRsHub
+from .owners import hub_of_device
 from .settings_entities import CHANNEL_NOTIFICATION
 
 SERVICE_SCAN_TOPOLOGY = "scan_topology"
@@ -148,14 +149,8 @@ def _one_hub(hass: HomeAssistant, call: ServiceCall) -> ZigbeeRsHub:
 
 
 def _hub_of_device(hass: HomeAssistant, device_id: str) -> tuple[ZigbeeRsHub, str]:
-    dev = dr.async_get(hass).async_get(device_id)
-    if dev is not None:
-        for hub in _loaded_hubs(hass):
-            if hub.entry.entry_id not in dev.config_entries:
-                continue
-            for domain, ident in dev.identifiers:
-                if domain == DOMAIN and ident in hub.devices:
-                    return hub, ident
+    if (found := hub_of_device(hass, device_id)) is not None:
+        return found
     raise ServiceValidationError(
         translation_domain=DOMAIN,
         translation_key="unknown_device",

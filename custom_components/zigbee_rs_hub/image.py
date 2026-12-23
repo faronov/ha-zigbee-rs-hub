@@ -36,9 +36,16 @@ async def async_setup_entry(
 
 
 @callback
-def async_remove_picture_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Remove the entry's picture entities from the entity registry."""
+def async_remove_picture_entities(
+    hass: HomeAssistant, entry: ConfigEntry, device_id: str | None = None
+) -> None:
+    """Remove the entry's picture entities (or a device's) from the entity registry."""
     reg = er.async_get(hass)
+    if device_id is not None:
+        unique_id = f"{device_id}{PICTURE_SUFFIX}"
+        if entity_id := reg.async_get_entity_id("image", DOMAIN, unique_id):
+            reg.async_remove(entity_id)
+        return
     for ent in er.async_entries_for_config_entry(reg, entry.entry_id):
         if ent.domain == "image" and ent.unique_id.endswith(PICTURE_SUFFIX):
             reg.async_remove(ent.entity_id)
@@ -82,10 +89,13 @@ class DevicePictures:
         """A device record arrived, changed or was removed."""
         for cb in list(self._listeners.get(device_id, [])):
             cb()
-        if device_id not in self.hub.devices:
+        if device_id not in self.hub.devices or not self.hub.owns(device_id):
             # Its entity goes with the HA device; a new join adds it again.
             self._created.discard(device_id)
             return
+        if not self.enabled:
+            # The hub it moved here from had the option on.
+            async_remove_picture_entities(self.hass, self.entry, device_id)
         if (
             not self.enabled
             or device_id in self._created

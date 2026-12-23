@@ -1,0 +1,6 @@
+# The oldest Home Assistant hacs.json and the README promise (Python 3.13).
+# Home Assistant 2025.6.0.
+pytest-homeassistant-custom-component==0.13.251
+# aiodns of that time does not work with pycares 5.
+pycares<5
+jsonschema==4.26.0

@@ -66,6 +66,7 @@ from homeassistant.util import dt as dt_util
 from . import const, crash
 from .api import HubApiError, HubError
 from .const import DOMAIN, EVENT_ACTION, EVENT_HUB
+from .owners import find_device
 
 if TYPE_CHECKING:
     from .hub import ZigbeeRsHub
@@ -572,8 +573,21 @@ class HubMonitor:
 
     @callback
     def _registry_id(self, identifier: tuple[str, str]) -> str | None:
-        dev = dr.async_get(self.hass).async_get_device(identifiers={identifier})
+        dev = find_device(dr.async_get(self.hass), identifier, self._entry_id)
         return dev.id if dev else None
+
+    @callback
+    def owner_changed(self, dev_id: str) -> None:
+        """The device moved to this hub in Home Assistant, or to another one.
+
+        Its device entry may be another one, and only its hub's repair issues
+        about it count.
+        """
+        if dev_id in self.hub.devices:  # else it was removed: its event has the ID
+            self._ha_ids.pop(dev_id, None)
+        self._check_device(dev_id)
+        if dev_id in self._no_definition:
+            self._update_no_definition()
 
     @callback
     def _ha_device_id(self, dev_id: str) -> str | None:
@@ -716,7 +730,7 @@ class HubMonitor:
         rec = self.hub.devices.get(dev_id)
         if facts is None or rec is None:
             return
-        enabled = rec.get("disabled") is not True
+        enabled = rec.get("disabled") is not True and self.hub.owns(dev_id)
         now = dt_util.utcnow()
         name = {"name": self._name(dev_id, facts.name)}
         self._timed(
@@ -1135,6 +1149,7 @@ class HubMonitor:
             for dev_id in self._no_definition
             if (rec := self.hub.devices.get(dev_id)) is not None
             and rec.get("disabled") is not True
+            and self.hub.owns(dev_id)
             and listed_without_definition(rec)
         )
         ident = issue_id(ISSUE_NO_DEFINITION, self._entry_id)

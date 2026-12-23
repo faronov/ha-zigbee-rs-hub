@@ -28,7 +28,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 
-from . import backup, firmware, network_services, zha_import
+from . import backup, firmware, network_services, owners, zha_import
 from .api import HubError, InvalidAuth
 from .const import (
     ATTR_BASE_URL,
@@ -51,7 +51,7 @@ from .const import (
     SERVICE_UPDATE_CATALOG,
 )
 from .crash import CoredumpView
-from .hub import RemovalIncomplete, ZigbeeRsHub
+from .hub import ListedElsewhere, RemovalIncomplete, ZigbeeRsHub
 from .monitor import async_delete_entry_issues
 
 _LOGGER = logging.getLogger(__name__)
@@ -130,19 +130,14 @@ UPDATE_CATALOG_SCHEMA = vol.Schema(
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the services."""
+    await owners.async_owners(hass).async_load()
 
     def loaded_hubs() -> list[ZigbeeRsHub]:
         return [e.runtime_data for e in hass.config_entries.async_loaded_entries(DOMAIN)]
 
     def hub_of_device(device_id: str) -> tuple[ZigbeeRsHub, str]:
-        dev = dr.async_get(hass).async_get(device_id)
-        if dev is not None:
-            for hub in loaded_hubs():
-                if hub.entry.entry_id not in dev.config_entries:
-                    continue
-                for domain, ident in dev.identifiers:
-                    if domain == DOMAIN and ident in hub.devices:
-                        return hub, ident
+        if (found := owners.hub_of_device(hass, device_id)) is not None:
+            return found
         raise ServiceValidationError(
             translation_domain=DOMAIN,
             translation_key="unknown_device",
@@ -191,6 +186,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             "device": ident,
             "status": answer["status"],
             "deadline": deadline.isoformat() if deadline else None,
+            # Another hub lists it too (it moved): the device is that one's now.
+            **({"listed_by": answer["listed_by"]} if "listed_by" in answer else {}),
         }
 
     async def update_catalog(call: ServiceCall) -> None:
@@ -355,6 +352,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     `<entry id>/<file>`); `delete_backups` deletes them.
     """
     async_delete_entry_issues(hass, entry.entry_id)
+    await owners.async_owners(hass).async_entry_deleted(entry)
     directory = os.path.join(backup.backups_root(hass), entry.entry_id)
     if await hass.async_add_executor_job(os.path.isdir, directory):
         _LOGGER.info(
@@ -376,7 +374,9 @@ async def async_remove_config_entry_device(
     device's removal waits until it wakes up, a device that does not leave
     stays. Both raise `RemovalIncomplete` (its message is shown) and keep
     the device in HA; a repair issue follows the removal (force it, or keep
-    the device) and the device goes from HA once the hub removed it.
+    the device) and the device goes from HA once the hub removed it. A
+    device that moved here from a hub that still lists it goes to that one's
+    entry then, and the error says so.
     """
     hub = entry.runtime_data
     if hub.hub_identifier in device_entry.identifiers:
@@ -386,10 +386,12 @@ async def async_remove_config_entry_device(
             continue
         if ident not in hub.devices:
             # Already gone from the hub: only the HA entry is left.
+            hub.owners.released(hub, ident)
+            await hub.async_check_removed(ident)
             return True
         try:
             await hub.async_remove_device(ident)
-        except RemovalIncomplete:
+        except (RemovalIncomplete, ListedElsewhere):
             raise
         except HomeAssistantError as err:
             _LOGGER.error("Could not remove %s: %s", ident, err)

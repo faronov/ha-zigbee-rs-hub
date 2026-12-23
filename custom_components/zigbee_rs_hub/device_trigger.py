@@ -25,6 +25,7 @@ from homeassistant.helpers.typing import ConfigType
 from .const import DOMAIN, EVENT_ACTION
 from .entity import capability
 from .monitor import trigger_subtype
+from .owners import device_entry_ids
 
 if TYPE_CHECKING:
     from .hub import ZigbeeRsHub
@@ -42,8 +43,9 @@ def _event_records(hass: HomeAssistant, device_id: str) -> list[tuple[ZigbeeRsHu
     if dev is None:
         return []
     out: list[tuple[ZigbeeRsHub, dict[str, Any]]] = []
+    entry_ids = device_entry_ids(dev)
     for entry in hass.config_entries.async_loaded_entries(DOMAIN):
-        if entry.entry_id not in dev.config_entries:
+        if entry.entry_id not in entry_ids:
             continue
         hub = entry.runtime_data
         idents = {i for d, i in dev.identifiers if d == DOMAIN}
@@ -51,6 +53,7 @@ def _event_records(hass: HomeAssistant, device_id: str) -> list[tuple[ZigbeeRsHu
             (hub, rec)
             for rec in hub.entities.values()
             if rec.get("device") in idents
+            and hub.owns(rec["device"])
             and rec.get("platform") == "event"
             and not rec.get("orphaned")
         )

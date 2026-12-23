@@ -31,6 +31,8 @@ async def async_get_config_entry_diagnostics(
             # `hub/system` `store` (API 1.10), its state from the last `store` event.
             "store": hub.monitor.store,
             "devices": list(hub.devices.values()),
+            # Listed here too, but another hub has them now.
+            "devices_of_other_hubs": [d for d in hub.devices if not hub.owns(d)],
             "entities": list(hub.entities.values()),
             "states": list(hub.states.values()),
             "catalog": hub.catalog.as_dict(),
