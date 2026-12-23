@@ -123,7 +123,12 @@ async def test_hubctl_backup_and_restore(hass: HomeAssistant, hub_entry: MockCon
 
     # Another network on the radio: the restore replaces it, and its backup
     # is kept (hub 0.4.2: from network/backup/replaced).
-    reset = await hub.async_request("network/reset", timeout=60, confirm="RESET", channel=20)
+    await hub.async_refresh_network()
+    # API 1.17: the reset names the network it erases.
+    confirm = {"token": hub.network["token"]} if "token" in hub.network else {}
+    reset = await hub.async_request(
+        "network/reset", timeout=60, confirm="RESET", channel=20, **confirm
+    )
     other = reset["network"]["ext_pan_id"].lower()
     assert other != net["extended_pan_id"].lower()
     await hub.async_refresh_network()
