@@ -1,5 +1,5 @@
 [English](README.md) | **Русский**
-<!-- source: README.md sha256:bc8fdb51579a -->
+<!-- source: README.md sha256:8ff622fd97ca -->
 
 # zigbee-rs hub для Home Assistant
 
@@ -614,7 +614,7 @@ Thread Border Router с NCP на ESP32-H2, SONOFF Dongle Max, lite-редакц�
 
 ## Требования
 
-- Home Assistant 2025.1 или новее (проверено с 2026.10); значок и логотип
+- Home Assistant 2025.6 или новее (проверено с 2026.10); значок и логотип
   интеграции видны начиная с 2026.3.
 - Прошивка zigbee-rs-hub в режиме хаба с WebSocket API (`tbr-hub` на
   Thread BR S3, `zrh-donglem`, образы `zrh-lite` lite-редакции, …),

@@ -10,6 +10,13 @@ the hub firmware each version needs.
 
 ## Unreleased
 
+- **Home Assistant 2025.6 or newer is required** (was 2025.1). The
+  integration never loaded on 2025.1 to 2025.5: it registers administrator
+  actions with a response, which Home Assistant has from 2025.6 on.
+- **Repairs work on Home Assistant 2025.6 to 2026.5.** Their **Fix** button
+  showed an empty confirmation there, closed the issue and did nothing: no
+  re-interview, no forced removal, no catalog retry, no crash report.
+
 ## 0.14.0 (2026-12-22)
 
 For hub 0.7.3 (API 1.16; [zigbee-rs-hub 0.7.3](https://github.com/faronov/zigbee-rs-hub/releases/tag/hub-v0.7.3)).
