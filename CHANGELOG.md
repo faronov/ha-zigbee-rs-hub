@@ -16,6 +16,35 @@ the hub firmware each version needs.
 - **Repairs work on Home Assistant 2025.6 to 2026.5.** Their **Fix** button
   showed an empty confirmation there, closed the issue and did nothing: no
   re-interview, no forced removal, no catalog retry, no crash report.
+- **A device that moves to another hub keeps its entities.** With two hubs
+  in Home Assistant, a device that left hub A and joined hub B showed up on
+  hub B without its sensors (only disabled diagnostic entities) while hub A
+  still listed it: both hubs' entities have the same unique IDs, and Home
+  Assistant kept them for hub A. Now the device and its entities move to
+  the hub it joins, with their entity IDs, names, areas, labels, disabled
+  state, history and automations, without a restart, and back the same way.
+  Only a join (the hub's `device_network` event, hub 0.4.2; a Green Power
+  device's pairing), its removal from its hub or the deletion of that hub's
+  entry moves a device: not what a hub says about when it was heard, nor
+  the order in which the hubs load. The decision is stored at once, and a
+  move that a crash interrupts is completed at the next start.
+- **A repair issue asks when Home Assistant cannot know** which of two hubs
+  has a device: it was paired with the other hub while Home Assistant was
+  not running, a hub was replaced by an import, or the hub is 0.4.1. One
+  issue for each pair of hubs; its **Fix** lets you pick the hub for all
+  devices or some of them. Nothing moves before that, and nothing is deleted
+  on either hub.
+- **A device that 0.14.0 or older gave to both hubs** is put together at the
+  first start, when one hub says that it left and the other has it. If you
+  set up both of its device entries, or automations, scripts or scenes refer
+  to both, the repair issue asks first and says what changes. Dashboards are
+  not checked.
+- Removing a device from one hub leaves the other's entities alone, and
+  **Delete device** acts on the hub it is on and says when the other one
+  still lists it. Services, device triggers, diagnostics, repairs, the
+  offline count, firmware and picture entities follow the same hub. A device
+  removed from one hub before it joins the other keeps its name, area and
+  labels too (Home Assistant 2025.7 and newer).
 
 ## 0.14.0 (2026-12-22)
 

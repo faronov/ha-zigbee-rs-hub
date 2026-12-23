@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 
@@ -14,6 +14,12 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 
 from .const import DOMAIN
 from .crash import COREDUMP_URL, ISSUE_CRASH_REPORT, github_url
@@ -23,6 +29,7 @@ from .monitor import (
     ISSUE_REMOVAL_FAILED,
     ISSUE_REMOVAL_PENDING,
 )
+from .owners import ISSUE_TWO_HUBS, async_owners
 
 if TYPE_CHECKING:
     # Home Assistant has it from 2026.6 on.
@@ -148,6 +155,105 @@ class RemovalFlow(RepairsFlow):
             data_schema=vol.Schema({}),
             errors=errors,
             description_placeholders=placeholders,
+        )
+
+
+class TwoHubsFlow(RepairsFlow):
+    """Two hubs list the same devices: the user says which hub has them."""
+
+    def __init__(self, data: dict[str, str | int | float | None]) -> None:
+        """Flow for the issue's data (`hub_a`, `hub_b`: config entry IDs)."""
+        self._hubs = (str(data.get("hub_a")), str(data.get("hub_b")))
+        self._to = ""
+        self._devices: list[str] = []
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
+        """The first step (its input is the issue's ID)."""
+        return await self.async_step_hubs()
+
+    async def async_step_hubs(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
+        """The hub, and which of the devices (all, unless some are deselected)."""
+        owners = async_owners(self.hass)
+        shared = owners.shared(*self._hubs)
+        if not shared:
+            return self.async_abort(reason="settled")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            self._to = user_input["hub"]
+            self._devices = [d for d in user_input["devices"] if d in shared]
+            if self._devices:
+                return await self.async_step_confirm()
+            errors["devices"] = "no_devices"
+        labels = owners.hub_labels(*self._hubs)
+        likely = owners.suggestion(shared, *self._hubs)
+        hub = vol.Required("hub", default=likely) if likely else vol.Required("hub")
+        return self.async_show_form(
+            step_id="hubs",
+            data_schema=vol.Schema(
+                {
+                    hub: SelectSelector(
+                        SelectSelectorConfig(
+                            options=[
+                                SelectOptionDict(value=e, label=n)
+                                for e, n in zip(self._hubs, labels, strict=True)
+                            ],
+                            mode=SelectSelectorMode.LIST,
+                        )
+                    ),
+                    vol.Required("devices", default=shared): SelectSelector(
+                        SelectSelectorConfig(
+                            options=[
+                                SelectOptionDict(value=d, label=owners.device_name(d))
+                                for d in shared
+                            ],
+                            multiple=True,
+                            mode=SelectSelectorMode.LIST,
+                        )
+                    ),
+                }
+            ),
+            errors=errors,
+            description_placeholders={
+                "hub_a": labels[0],
+                "hub_b": labels[1],
+                "count": str(len(shared)),
+            },
+        )
+
+    async def async_step_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> RepairsFlowResult:
+        """What happens to the devices, and to the other hub's list."""
+        return await self._confirm("confirm", user_input)
+
+    async def async_step_confirm_merge(
+        self, user_input: dict[str, Any] | None = None
+    ) -> RepairsFlowResult:
+        """As `confirm`, when a second device entry with settings or references goes."""
+        return await self._confirm("confirm_merge", user_input)
+
+    async def _confirm(self, step_id: str, user_input: dict[str, Any] | None) -> RepairsFlowResult:
+        owners = async_owners(self.hass)
+        if user_input is not None:
+            await owners.async_choose(self._devices, self._to)
+            if owners.shared(*self._hubs):
+                return await self.async_step_hubs()  # those that were deselected
+            return self.async_create_entry(data={})
+        lost, references = owners.merged(self._devices)
+        labels = owners.hub_labels(*self._hubs)
+        hub = labels[self._hubs.index(self._to)]
+        other = labels[1 - self._hubs.index(self._to)]
+        return self.async_show_form(
+            step_id="confirm_merge" if lost else step_id,
+            data_schema=vol.Schema({}),
+            description_placeholders={
+                "hub": hub,
+                "other": other,
+                "count": str(len(self._devices)),
+                "devices": "\n".join(f"- {owners.device_name(d)}" for d in self._devices),
+                "lost": "\n".join(f"- {line}" for line in lost) or "-",
+                "references": "\n".join(f"- `{e}`" for e in references) or "-",
+            },
         )
 
 
@@ -285,6 +391,8 @@ async def async_create_fix_flow(
         return CatalogRetryFlow(data)
     if issue_id.startswith((f"{ISSUE_REMOVAL_PENDING}_", f"{ISSUE_REMOVAL_FAILED}_")):
         return RemovalFlow(data)
+    if issue_id.startswith(f"{ISSUE_TWO_HUBS}_"):
+        return TwoHubsFlow(data)
     if issue_id.startswith(f"{ISSUE_CRASH_REPORT}_"):
         return CrashReportFlow(data)
     return ConfirmRepairFlow()

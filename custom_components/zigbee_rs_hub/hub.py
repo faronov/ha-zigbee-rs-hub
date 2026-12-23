@@ -46,6 +46,7 @@ from .hub_settings import HubSettings
 from .monitor import ISSUE_UNSUPPORTED_API, HubMonitor, issue_id
 from .net_health import NetworkHealth
 from .ota import OtaIndex, OtaStreams
+from .owners import async_owners, find_device
 from .time_zone import posix_tz, zone_name
 from .topology import TopologyMap
 
@@ -67,13 +68,8 @@ class RemovalIncomplete(HomeAssistantError):
     """A device's removal waits for it (asleep) or failed: it stays for now."""
 
 
-def find_device(
-    reg: dr.DeviceRegistry, identifier: tuple[str, str], entry_id: str
-) -> dr.DeviceEntry | None:
-    """The entry's device with `identifier` (any HA version)."""
-    if hasattr(reg, "async_get_device_by_identifier"):
-        return reg.async_get_device_by_identifier(identifier, entry_id)
-    return reg.async_get_device(identifiers={identifier})
+class ListedElsewhere(HomeAssistantError):
+    """A device was removed from its hub; another hub still lists it and has it now."""
 
 
 async def async_fetch_info(client: HubClient) -> dict[str, Any]:
@@ -143,6 +139,13 @@ class ZigbeeRsHub:
         self.permit_join_until: datetime | None = None
         self._clock_offset: float | None = None
         self._snapshot = asyncio.Event()
+        self._snapshot_seq = 0
+        # The last join of each device seen, and the client whose Green Power
+        # topic is followed (its pairing window, the seq of its snapshot).
+        self._joins: dict[str, tuple[Any, ...]] = {}
+        self._gp_client: HubClient | None = None
+        self._gp_open = False
+        self._gp_seq = 0
         self._listeners: dict[str, list[Listener]] = {}
         self._event_listeners: dict[str, list[EventListener]] = {}
         self._hub_listeners: list[Listener] = []
@@ -174,6 +177,8 @@ class ZigbeeRsHub:
         self.topology = TopologyMap(self)
         # Each device's link and the network's score (API 1.11).
         self.net_health = NetworkHealth(self)
+        # Which hub a device several hubs list belongs to.
+        self.owners = async_owners(hass)
         # The alarm panel keypads talk to (API 1.16).
         self.alarm = AlarmPanel(self)
         # Every subscription event, for the backups' change detection.
@@ -238,6 +243,11 @@ class ZigbeeRsHub:
         """Coordinator IEEE (hub/info), if the hub tells it."""
         ieee = self.info.get("coordinator_ieee")
         return ieee if isinstance(ieee, str) and ieee else None
+
+    @property
+    def online(self) -> bool:
+        """The connection is up (from before its snapshot on): the records are current."""
+        return self.client is not None and not self.client.closed.is_set()
 
     @property
     def stopping(self) -> bool:
@@ -372,6 +382,7 @@ class ZigbeeRsHub:
         """Close the connection for good."""
         self._stopping = True
         self.connected = False
+        self.owners.unregister(self)
         self.net_health.stop()
         self.alarm.stop()
         if self.client is not None:
@@ -391,8 +402,11 @@ class ZigbeeRsHub:
         if topic in ("device_added", "device_removed"):
             self.net_health.on_event(event)
         if topic == "snapshot":
+            self._snapshot_seq = seq
             self._apply_snapshot(event)
             self._snapshot.set()
+        elif topic == "device_network":
+            self._device_network(event, seq)
         elif topic in ("device_added", "device_updated"):
             dev = event.get("device")
             if isinstance(dev, dict) and dev.get("id"):
@@ -401,6 +415,7 @@ class ZigbeeRsHub:
                     # waits for the device updates its record meanwhile.)
                     self._ha_removed.discard(dev["id"])
                 self.devices[dev["id"]] = dev
+                self.owners.evaluate(dev["id"])
                 self._sync_device(dev)
                 # State messages carry the device's availability too; the hub
                 # need not resend them when only the device record changed.
@@ -481,6 +496,64 @@ class ZigbeeRsHub:
         self.monitor.on_event(event)
 
     @callback
+    def _device_network(self, event: dict[str, Any], seq: int) -> None:
+        """A device the hub admitted (API 1.4): it is on this hub's network now.
+
+        Only news: not what the snapshot already covers (`seq`) nor an event
+        that comes twice, however often the hub is connected to.
+        """
+        device_id = event.get("device")
+        if (
+            event.get("event") not in ("joined", "rejoined")
+            or event.get("decision") != "admitted"
+            or not isinstance(device_id, str)
+            or not self._snapshot.is_set()
+            or seq <= self._snapshot_seq
+        ):
+            return
+        join = (event["event"], event.get("time"), event.get("nwk"))
+        if self._joins.get(device_id) == join:
+            return
+        self._joins[device_id] = join
+        self.owners.joined(self, device_id)
+
+    @callback
+    def watch_green_power(self) -> None:
+        """Follow the hub's Green Power pairings (only with several hubs, once per connection)."""
+        if self.client is None or self._gp_client is self.client:
+            return
+        self._gp_client = self.client
+        self._gp_open = False
+        self.entry.async_create_background_task(
+            self.hass, self._async_watch_gp(self.client), f"{DOMAIN} Green Power topic"
+        )
+
+    async def _async_watch_gp(self, client: HubClient) -> None:
+        try:
+            await client.subscribe(["gp"], self._on_gp_event)
+        except HubError as err:
+            _LOGGER.debug("No Green Power events from %s: %s", self.url, err)
+
+    @callback
+    def _on_gp_event(self, event: dict[str, Any], seq: int) -> None:
+        """A Green Power device paired: `gp/commissioned` while the pairing window is open.
+
+        Hubs send it too when they hear a device that only their radio knows.
+        """
+        topic = event.get("topic")
+        if topic == "snapshot":
+            self._gp_seq = seq
+            self._gp_open = (event.get("gp_commissioning") or {}).get("open") is True
+        elif seq <= self._gp_seq:
+            return
+        elif topic == "gp/commissioning":
+            self._gp_open = event.get("open") is True
+        elif topic == "gp/commissioned" and self._gp_open:
+            device_id = (event.get("device") or {}).get("id")
+            if isinstance(device_id, str):
+                self.owners.joined(self, device_id)
+
+    @callback
     def _apply_snapshot(self, snap: dict[str, Any]) -> None:
         devices = {
             d["id"]: d for d in snap.get("devices") or [] if isinstance(d, dict) and d.get("id")
@@ -498,7 +571,10 @@ class ZigbeeRsHub:
         reg = er.async_get(self.hass)
         for ent in er.async_entries_for_config_entry(reg, self.entry.entry_id):
             uid = ent.unique_id
-            if uid.count(":") >= 3 and uid.rsplit(":", 2)[0] in devices and uid not in entities:
+            dev = devices.get(uid.rsplit(":", 2)[0])
+            if uid.count(":") >= 3 and dev is not None and uid not in entities:
+                if dev.get("interview") == "in_progress":
+                    continue  # its entities are still being found
                 self._created.discard(uid)
                 self.states.pop(uid, None)
                 reg.async_remove(ent.entity_id)
@@ -510,6 +586,9 @@ class ZigbeeRsHub:
             if isinstance(t := net.get("time"), (int, float)):
                 self._clock_offset = time.time() - t
         self._update_hub_device()
+        self.owners.register(self)
+        for device_id in self.owners.listed():
+            self.owners.evaluate(device_id)
         for dev in devices.values():
             self._sync_device(dev)
         self._create_entities(list(entities.values()))
@@ -592,6 +671,10 @@ class ZigbeeRsHub:
 
     @callback
     def _sync_device(self, dev: dict[str, Any]) -> None:
+        if not self.owns(dev["id"]):
+            self._notify_device_listeners(dev["id"])
+            return
+
         def text(v: Any) -> str | None:
             return None if v is None else str(v)
 
@@ -615,15 +698,45 @@ class ZigbeeRsHub:
         self._notify_device_listeners(dev["id"])
 
     @callback
+    def owns(self, device_id: str) -> bool:
+        """Whether the device is this hub's in HA (another one may have it now)."""
+        return self.owners.owns(self, device_id)
+
+    @callback
+    def device_lost(self, device_id: str) -> None:
+        """Another hub has the device now: its entities here are gone."""
+        self._created = {u for u in self._created if u.rsplit(":", 2)[0] != device_id}
+        self._ota_created.discard(device_id)
+        self._notify_device_listeners(device_id)
+        self.monitor.owner_changed(device_id)
+
+    @callback
+    def device_gained(self, device_id: str) -> None:
+        """The device is this hub's now: its entities start here."""
+        if (dev := self.devices.get(device_id)) is None:
+            return
+        self._sync_device(dev)
+        self._create_entities([e for e in self.entities.values() if e.get("device") == device_id])
+        self._create_updates()
+        self.monitor.owner_changed(device_id)
+
+    @callback
     def _remove_device(self, device_id: str) -> None:
         self.devices.pop(device_id, None)
+        # Another hub has it or gets it (the device moved here from there):
+        # its registry entries stay.
+        keep = self.owners.released(self, device_id)
         self._notify_device_listeners(device_id)
         self.ota.pop(device_id, None)
         self._ota_created.discard(device_id)
         for uid in [u for u, e in self.entities.items() if e.get("device") == device_id]:
-            self._remove_entity(uid)
-        if device_id in self._ha_removed:
-            return
+            self._remove_entity(uid, keep=keep)
+        if not keep and device_id not in self._ha_removed:
+            self.forget_device(device_id)
+
+    @callback
+    def forget_device(self, device_id: str) -> None:
+        """The device's entry in HA goes, its entities with it."""
         reg = dr.async_get(self.hass)
         if entry := find_device(reg, (DOMAIN, device_id), self.entry.entry_id):
             reg.async_remove_device(entry.id)
@@ -648,16 +761,23 @@ class ZigbeeRsHub:
         self._remove_device(device_id)
 
     @callback
-    def _remove_entity(self, uid: str) -> None:
+    def _remove_entity(self, uid: str, keep: bool = False) -> None:
         rec = self.entities.pop(uid, None)
         self.states.pop(uid, None)
         self._created.discard(uid)
         self._notify(uid)
-        if rec is None:
+        if rec is None or keep or self.owners.listed_elsewhere(self, str(rec.get("device"))):
+            # Its device is going to the hub that lists it too; an entity that
+            # is really gone goes with the next snapshot.
             return
         reg = er.async_get(self.hass)
         platform = rec.get("platform")
-        if platform and (entity_id := reg.async_get_entity_id(platform, DOMAIN, uid)):
+        if (
+            platform
+            and (entity_id := reg.async_get_entity_id(platform, DOMAIN, uid))
+            and (ent := reg.async_get(entity_id)) is not None
+            and ent.config_entry_id == self.entry.entry_id
+        ):
             reg.async_remove(entity_id)
 
     # Entities
@@ -676,7 +796,7 @@ class ZigbeeRsHub:
             platform = rec.get("platform")
             if uid in self._created or platform not in self._adders:
                 continue
-            if rec.get("device") not in self.devices:
+            if rec.get("device") not in self.devices or not self.owns(rec["device"]):
                 continue
             self._created.add(uid)
             by_platform.setdefault(platform, []).append(rec)
@@ -727,7 +847,9 @@ class ZigbeeRsHub:
     def _create_updates(self) -> None:
         if self._ota_adder is None:
             return
-        new = [d for d in self.ota if d not in self._ota_created and d in self.devices]
+        new = [
+            d for d in self.ota if d not in self._ota_created and d in self.devices and self.owns(d)
+        ]
         if new:
             self._ota_created.update(new)
             self._ota_adder(new)
@@ -1015,6 +1137,7 @@ class ZigbeeRsHub:
         it until the device is removed (then it goes from HA too).
         """
         self._ha_removed.add(device_id)
+        name = self.monitor.removal_name(device_id)
         try:
             answer = await self._async_devices_remove(device_id)
         except HubApiError as err:
@@ -1034,6 +1157,23 @@ class ZigbeeRsHub:
                 },
             )
         self._remove_device(device_id)
+        await self.async_check_removed(device_id, name)
+
+    async def async_check_removed(self, device_id: str, name: str | None = None) -> None:
+        """Raise when another hub has the device in HA by now.
+
+        Its removal here is done, but HA would delete the other hub's device.
+        """
+        if (other := await self.owners.async_owner_name(self, device_id)) is not None:
+            raise ListedElsewhere(
+                translation_domain=DOMAIN,
+                translation_key="removed_listed_elsewhere",
+                translation_placeholders={
+                    "name": name or self.owners.device_name(device_id),
+                    "hub": self.display_name,
+                    "other": other,
+                },
+            )
 
     async def async_remove_request(
         self, device_id: str, *, force: bool = False, cancel: bool = False
@@ -1055,6 +1195,8 @@ class ZigbeeRsHub:
             raise self._removal_error(device_id, err) from err
         if answer["status"] == "removed":
             self.device_gone(device_id)
+            if (other := await self.owners.async_owner_name(self, device_id)) is not None:
+                answer["listed_by"] = other
         return answer
 
     async def async_device_diagnostics(self, device_id: str) -> Any:

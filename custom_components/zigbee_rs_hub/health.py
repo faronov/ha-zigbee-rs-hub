@@ -98,8 +98,9 @@ def async_setup_sensors(entry: ConfigEntry, async_add_entities: AddEntitiesCallb
     def device_changed(device_id: str) -> None:
         for cb in list(listeners.get(device_id, [])):
             cb()
-        if device_id not in hub.devices:
+        if device_id not in hub.devices or not hub.owns(device_id):
             # Removed: its entities go with the HA device; a new join adds them again.
+            # Another hub's now: that one has them.
             created.discard(device_id)
             return
         if device_id in created or not device_id.startswith("zb:"):
@@ -122,8 +123,9 @@ def async_setup_sensors(entry: ConfigEntry, async_add_entities: AddEntitiesCallb
 # Hub-level counts: key → which devices it counts.
 COUNTS: dict[str, Callable[[ZigbeeRsHub, dict[str, Any]], bool]] = {
     "devices": lambda hub, d: device_role(hub, d) is not None,
+    # Not those that moved to another hub: they work there.
     "offline_devices": lambda hub, d: (
-        device_role(hub, d) is not None and d.get("available") is False
+        device_role(hub, d) is not None and d.get("available") is False and hub.owns(d["id"])
     ),
     "routers": lambda hub, d: device_role(hub, d) == "router",
     "end_devices": lambda hub, d: device_role(hub, d) == "end_device",
@@ -452,7 +454,7 @@ def async_setup_binary_sensors(entry: ConfigEntry, async_add_entities: AddEntiti
 
     @callback
     def device_changed(device_id: str) -> None:
-        if device_id not in hub.devices:
+        if device_id not in hub.devices or not hub.owns(device_id):
             created.discard(device_id)
             return
         if device_id in created or not device_id.startswith("zb:") or not hub.net_health.supported:

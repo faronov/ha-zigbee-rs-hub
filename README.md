@@ -479,6 +479,18 @@ has, and the integration maps them 1:1 onto HA platforms.
   `cancel`) does the same from automations and scripts and returns the
   `status`: `removed`, `removing` (with `deadline`) or `cancelled`. Older
   hubs remove the device at once, as before (`cancel` needs hub 0.4.4).
+- **Moving a device to another hub** (both in HA): pair it with the new hub.
+  HA moves the device there with its entities, entity IDs, names, areas,
+  labels, disabled entities, history and automations, without a restart
+  (the log says so once), whatever the old hub still lists. Only a join
+  moves it (`device_network`, hub 0.4.2; a Green Power device: a pairing).
+  When HA cannot know, it moves nothing and the repair issue **The same
+  devices are on … and …** asks which hub has them, one issue for each pair
+  of hubs: after a device was paired while HA was not running, after a hub
+  was replaced by an import, or with hub 0.4.1. **Delete device** removes a
+  device from the hub it is on; if the old hub still lists it, the message
+  says so and HA shows it there: delete it once more
+  (`zigbee_rs_hub.remove_device` returns that hub as `listed_by`).
 - **Hub events and logbook**: the device life cycle as the bus event
   `zigbee_rs_hub_event` (`device_id`, `device`, `name`, `type`,
   `config_entry_id`, details) with a logbook entry on the device:
@@ -815,7 +827,8 @@ HUBCTL=$PWD/zigbee-rs-hub/target/debug/hubctl HUBCTL_BACKEND=ezsp \
 ```
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs ruff and
-pytest, the end-to-end tests on both backends against each hub release of
+pytest (pytest also on the minimum Home Assistant, 2025.6:
+`requirements-test-minimum.txt`, Python 3.13), the end-to-end tests on both backends against each hub release of
 the `e2e` job's matrix (`hub-v0.4.1`, `hub-v0.4.2`, `hub-v0.4.4`,
 `hub-v0.5.0` and `hub-v0.6.0`; the workflow input
 `hub_ref` or the repository variable `HUB_REF` runs one ref instead), the

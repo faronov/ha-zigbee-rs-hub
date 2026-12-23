@@ -13,7 +13,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.zigbee_rs_hub import pictures
 from custom_components.zigbee_rs_hub.const import CONF_DEVICE_PICTURES, DOMAIN
 from custom_components.zigbee_rs_hub.pictures import DATA_PICTURES, picture_urls
-from homeassistant.components.image import async_get_image
+from homeassistant.components.image import Image
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -72,6 +72,12 @@ class PictureServer:
         if name not in self.files:
             raise web.HTTPNotFound
         return web.Response(body=self.files[name], content_type="image/png")
+
+
+async def shown(hass: HomeAssistant, entity_id: str) -> Image:
+    """The picture an image entity serves."""
+    entity = hass.data["image"].get_entity(entity_id)
+    return Image(content_type=entity.content_type, content=await entity.async_image())
 
 
 @pytest.fixture
@@ -162,7 +168,7 @@ async def test_device_pictures(
     assert picture_server.requests.index("NAS-WR01B.png") < picture_server.requests.index(
         "TS011F_plug_1.png"
     )
-    image = await async_get_image(hass, sensor)
+    image = await shown(hass, sensor)
     assert (image.content, image.content_type) == (PNG, "image/png")
     entry = er.async_get(hass).async_get(sensor)
     assert entry.entity_category is None
@@ -182,7 +188,7 @@ async def test_device_pictures(
     fake_hub.devices[REMOTE_DEV] = dev
     await fake_hub.push("devices", {"topic": "device_updated", "device": dev})
     await wait_for(hass, lambda: hass.states.get(remote).state != STATE_UNAVAILABLE)
-    assert (await async_get_image(hass, remote)).content == OTHER_PNG
+    assert (await shown(hass, remote)).content == OTHER_PNG
 
     # Kept on disk: after a restart nothing is downloaded again.
     await hass.config_entries.async_unload(config_entry.entry_id)
@@ -254,7 +260,7 @@ async def test_offline_install(
 
     picture_server.fail = False
     await wait_for(hass, lambda: hass.states.get(sensor).state != STATE_UNAVAILABLE)
-    assert (await async_get_image(hass, sensor)).content == PNG
+    assert (await shown(hass, sensor)).content == PNG
     ours = [r for r in caplog.records if r.name.startswith(LOGGERS)]
     assert not [r for r in ours if r.levelno >= logging.WARNING], ours
     logged = [

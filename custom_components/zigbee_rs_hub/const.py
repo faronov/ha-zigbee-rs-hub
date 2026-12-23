@@ -173,6 +173,8 @@ REPAIR_INTERVIEW_PARTIAL: Final = timedelta(hours=2)
 REPAIR_DEVICE_OFFLINE: Final = timedelta(hours=24)
 REPAIR_DEVICE_LEFT: Final = timedelta(minutes=10)
 REPAIR_CHECK_INTERVAL: Final = timedelta(minutes=5)
+# A device two hubs list is asked about after this (s): not while a hub restarts.
+TWO_HUBS_DELAY: Final = 120.0
 
 TO_REDACT: Final = {
     "token",
