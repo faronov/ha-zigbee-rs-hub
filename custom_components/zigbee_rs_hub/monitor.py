@@ -64,7 +64,7 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 
 from . import const, crash
-from .api import HubApiError, HubError
+from .api import API_NETWORK_LOG, HubApiError, HubError, api_has
 from .const import DOMAIN, EVENT_ACTION, EVENT_HUB
 from .owners import find_device
 
@@ -375,7 +375,8 @@ class HubMonitor:
         self._issues.clear()
 
     async def async_connected(self) -> None:
-        """A (re)connection: the hub's last reset reason and its storage (`hub/system`)."""
+        """A (re)connection: who left meanwhile; the hub's reset reason and storage."""
+        await self._remove_departed()
         events = self._store_events
         try:
             system = await self.hub.async_request("hub/system")
@@ -391,6 +392,63 @@ class HubMonitor:
                 await self.hub.crashes.async_refresh()
             else:
                 self._check_crash(system)
+
+    async def _remove_departed(self) -> None:
+        """Devices that left while Home Assistant was not connected go from it too.
+
+        A device missing from the hub's list is no reason: a hub withholds
+        records it does not own, and after its network was restored it lists
+        the devices as it hears them. The hub's network log has to say that the
+        device left, last of all.
+        """
+        client = self.hub.client
+        registry = self.hub.network.get("registry")
+        if (
+            not self.hub.devices
+            or not isinstance(registry, dict)
+            or registry.get("state") not in ("owned", "untagged")  # else withheld
+            or not api_has(self.hub.info.get("api_version"), API_NETWORK_LOG)
+            or not (missing := self._missing())
+        ):
+            return
+        try:
+            log = await self.hub.async_request("network/events")
+        except HomeAssistantError as err:
+            _LOGGER.debug("network/events failed: %s", err)
+            return
+        last = {
+            e.get("device"): e
+            for e in (log if isinstance(log, list) else [])
+            if isinstance(e, dict)
+            and e.get("event") in ("joined", "rejoined", "announced", "left")
+            and e.get("decision") != "denied"
+        }
+        for dev_id in missing:
+            event = last.get(dev_id, {})
+            if (
+                event.get("event") == "left"
+                and event.get("rejoin") is not True
+                and self.hub.client is client
+                and dev_id not in self.hub.devices
+            ):
+                _LOGGER.info(
+                    "%s (%s) left %s while Home Assistant was not connected",
+                    self._name(dev_id, dev_id),
+                    dev_id,
+                    self.hub.display_name,
+                )
+                self.hub.removed_while_away(dev_id)
+
+    @callback
+    def _missing(self) -> list[str]:
+        """The Zigbee devices HA has for this hub that the hub does not list."""
+        reg = dr.async_get(self.hass)
+        return [
+            ident
+            for dev in dr.async_entries_for_config_entry(reg, self._entry_id)
+            for domain, ident in dev.identifiers
+            if domain == DOMAIN and ident.startswith("zb:") and ident not in self.hub.devices
+        ]
 
     # Hub events (after the hub applied them).
 

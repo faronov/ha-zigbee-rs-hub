@@ -33,6 +33,7 @@ SUPPORTED_API_MAJORS = frozenset({1})
 # `hub/info`, the request answering `unsupported`).
 API_NETWORK = (1, 1)  # network/info, the `network` topic
 API_MAINTENANCE = (1, 2)  # hub/info `maintenance` once the NCP session is up
+API_NETWORK_LOG = (1, 4)  # `network/events`, `device_network`
 API_BACKUP_SUMMARY = (1, 4)  # a failed restore answers `previous_backup`
 API_REMOVAL_WAIT = (1, 6)  # devices/remove waits for the device
 API_STORE_ANNOUNCED = (1, 11)  # hub/system `store.state` is what `store` events announced

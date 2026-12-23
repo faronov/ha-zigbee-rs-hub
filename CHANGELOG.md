@@ -40,6 +40,12 @@ the hub firmware each version needs.
   set up both of its device entries, or automations, scripts or scenes refer
   to both, the repair issue asks first and says what changes. Dashboards are
   not checked.
+- **A device that left its hub by itself while Home Assistant was not
+  connected** goes from Home Assistant at the next connection, when the hub
+  removed it (the hub release after 0.7.4; EmberZNet radios cannot tell) and
+  its network log says that it left. A device that is only missing from the
+  hub's list stays: the hub may withhold its records, or was restored and
+  has not heard the device yet.
 - Removing a device from one hub leaves the other's entities alone, and
   **Delete device** acts on the hub it is on and says when the other one
   still lists it. Services, device triggers, diagnostics, repairs, the
