@@ -10,6 +10,10 @@ the hub firmware each version needs.
 
 ## Unreleased
 
+- **Russian names for settings of smart plugs**: child lock, indicator mode,
+  power outage memory, and why the plug switched itself off. English names and
+  entity IDs stay as they are.
+
 ## 0.15.0 (2026-12-24)
 
 For Home Assistants with two hubs. It needs Home Assistant 2025.6 or newer,

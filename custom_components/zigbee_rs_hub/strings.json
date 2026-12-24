@@ -327,6 +327,12 @@
       },
       "temperature_display_mode": {
         "name": "Temperature display mode"
+      },
+      "indicator_mode": {
+        "name": "Indicator mode"
+      },
+      "power_outage_memory": {
+        "name": "Power outage memory"
       }
     },
     "sensor": {
@@ -570,6 +576,9 @@
             "name": "Weak links"
           }
         }
+      },
+      "switch_off_reason": {
+        "name": "Switch off reason"
       }
     },
     "switch": {
@@ -578,6 +587,12 @@
       },
       "mqtt_enabled": {
         "name": "MQTT bridge"
+      },
+      "child_lock": {
+        "name": "Child lock"
+      },
+      "power_outage_memory": {
+        "name": "Power outage memory"
       }
     },
     "update": {
