@@ -150,13 +150,18 @@ TRANSLATED_KEYS: Final = frozenset(
         ("number", "occupancy_timeout"),
         ("number", "on_level"),
         ("number", "transition"),
+        ("select", "indicator_mode"),
         ("select", "keypad_lockout"),
         ("select", "power_on_behavior"),
+        ("select", "power_outage_memory"),
         ("select", "temperature_display_mode"),
         ("sensor", "last_seen"),
         ("sensor", "linkquality"),
         ("sensor", "pi_heating_demand"),
         ("sensor", "rssi"),
+        ("sensor", "switch_off_reason"),
+        ("switch", "child_lock"),
+        ("switch", "power_outage_memory"),
     }
 )
 

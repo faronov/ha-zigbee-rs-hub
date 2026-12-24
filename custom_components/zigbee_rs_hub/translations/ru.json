@@ -327,6 +327,12 @@
       },
       "temperature_display_mode": {
         "name": "Единицы отображения температуры"
+      },
+      "indicator_mode": {
+        "name": "Режим индикатора"
+      },
+      "power_outage_memory": {
+        "name": "Состояние после отключения питания"
       }
     },
     "sensor": {
@@ -570,6 +576,9 @@
             "name": "Слабые связи"
           }
         }
+      },
+      "switch_off_reason": {
+        "name": "Причина отключения"
       }
     },
     "switch": {
@@ -578,6 +587,12 @@
       },
       "mqtt_enabled": {
         "name": "Мост MQTT"
+      },
+      "child_lock": {
+        "name": "Блокировка от детей"
+      },
+      "power_outage_memory": {
+        "name": "Состояние после отключения питания"
       }
     },
     "update": {
