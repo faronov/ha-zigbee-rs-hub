@@ -1092,6 +1092,7 @@ class ZigbeeRsHub:
         self.network.update(net)
         if "permit_join_s" in net:
             self._set_permit_join(net.get("permit_join_s"))
+        self.monitor.network_read()
         self._notify_hub()
 
     async def _async_devices_remove(self, device_id: str, **params: Any) -> dict[str, Any]:

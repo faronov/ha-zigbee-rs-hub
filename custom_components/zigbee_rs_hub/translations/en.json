@@ -871,6 +871,10 @@
       "title": "The storage of {hub} is full: new devices are not saved",
       "description": "The zigbee-rs hub {hub} has no room left for its records ({used} of {capacity}, {fill_pct} %; {refused} refused since it started). New devices are not saved: a device paired now works until the hub restarts and is gone after it (the hub's web UI marks it “not saved”). Changes of devices, last values, rules and settings that would take more room are not saved either; frame counters and the network still are. Remove devices you no longer use to make room: what was refused is saved once it fits.\n\nThis issue goes when the storage has room again."
     },
+    "radio_stack": {
+      "title": "The radio of {hub} keeps restarting itself",
+      "description": "The Zigbee stack of the radio of {hub} kept failing, and the radio restarted itself at least twice within an hour: {restarts} times since the hub started, last at {last}. The network and the devices are kept; each time devices may not answer for about a minute.\n\nUpdate the radio's firmware if there is a newer one. If it goes on, report it at {url} with the hub's log.\n\nThis issue goes a day after the last restart."
+    },
     "store_error": {
       "title": "The storage of {hub} cannot compact: new devices may not be saved",
       "description": "The zigbee-rs hub {hub} cannot compact its storage: {error}. Until a compaction succeeds, the hub refuses records that would take the room it keeps for compacting ({refused} refused since it started): a device it refuses works until the hub restarts and is gone after it (the hub's web UI marks it “not saved”). Frame counters, the network and deletes are still written, and the hub tries the compaction again as it writes records.\n\nIf this issue stays, download a backup of the hub (Settings › Backup) and report it with the hub's log and diagnostics. On a Linux hub, check its disk or SD card.\n\nThis issue goes when a compaction succeeds."

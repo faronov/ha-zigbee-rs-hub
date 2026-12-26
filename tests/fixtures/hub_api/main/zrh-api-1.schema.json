@@ -910,6 +910,61 @@
      ],
      "description": "API 1.15: the radio runs no Zigbee stack (a firmware built for a larger flash than the radio's); absent otherwise. Requests that need the network answer an error with this code"
     },
+    "stack": {
+     "type": "object",
+     "properties": {
+      "restarts": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "last_restart_s": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "previous_restart_s": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "failing": {
+       "type": "object",
+       "properties": {
+        "for_s": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "failures": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "restart_in_s": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "message": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "failures",
+        "for_s",
+        "message",
+        "restart_in_s"
+       ]
+      }
+     },
+     "required": [
+      "last_restart_s",
+      "previous_restart_s",
+      "restarts"
+     ],
+     "description": "API 1.19: the radio's Zigbee stack kept failing (zigbee-rs NCPs after 0.1.14): how often the radio restarted itself for it since the hub's start, the seconds since the last two of these restarts, and `failing` while it fails now. Absent when neither happened"
+    },
     "time": {
      "type": "number"
     },

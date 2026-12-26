@@ -21,6 +21,11 @@ the hub firmware each version needs.
   of `restore_backup`, `import_from_zha` or `import_from_z2m`. After an import
   the notification names the devices without a key. Nothing changes with older
   hubs.
+- **Repair issue for a radio that keeps restarting itself**: shown when the
+  Zigbee stack of a zigbee-rs radio kept failing and the radio restarted itself
+  at least twice within an hour. The network and the devices are kept. The issue
+  goes a day after the last restart. It needs a hub with API 1.19 and a radio
+  with an NCP after 0.1.14.
 
 ## 0.15.0 (2026-12-24)
 

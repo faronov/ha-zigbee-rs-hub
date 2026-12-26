@@ -550,7 +550,10 @@ has, and the integration maps them 1:1 onto HA platforms.
   are not saved, gone after the hub restarts) or **not opened** (an error
   with the hub's reason: the hub runs from RAM, devices paired now are lost
   at its restart; Permit join is refused with a clear error until then,
-  the `permit_join` action's **Pair without storage** opens it anyway).
+  the `permit_join` action's **Pair without storage** opens it anyway);
+  the radio restarted itself at least twice within an hour because its
+  Zigbee stack kept failing (hub API 1.19, a zigbee-rs radio with an NCP
+  after 0.1.14; gone a day after the last restart).
   The issues name the hub as its device is named in Home Assistant (once
   you rename it), else by the config entry's title; the default title
   made from the hub's address (of any address it had) reads `zigbee-rs
