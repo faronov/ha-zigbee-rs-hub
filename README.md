@@ -127,8 +127,11 @@ has, and the integration maps them 1:1 onto HA platforms.
   another network on the hub
   `confirm`, an EmberZNet radio's one-time IEEE token
   `confirm_ieee_write_once`; `allow_ieee_change: false` keeps the radio's
-  IEEE. Only the network is restored: names, automations and settings of
-  the snapshot are for reference.
+  IEEE. A radio without room for the link keys of all devices needs
+  `confirm_fewer_keys` (hubs with API 1.19 ask for it; the error says how
+  many devices, and whether to update the radio first). Only the network is
+  restored: names, automations and settings of the snapshot are for
+  reference.
 - **Hub firmware** (`update`, on the hub device) on hubs with the
   self-update API (`firmware` in `hub/info` `maintenance`: the SONOFF
   Dongle Max, `zrh-donglem` 0.3.0 or newer): the installed version from
@@ -277,7 +280,8 @@ has, and the integration maps them 1:1 onto HA platforms.
   Download backup), with the names and areas of ZHA's devices in HA's
   registries, and previews the import on the hub (the answer, and a
   persistent notification); with `apply` (and `force`, `confirm`,
-  `confirm_ieee_write_once`, `keep_ieee`, `reconfigure`, `remove_missing`)
+  `confirm_ieee_write_once`, `confirm_fewer_keys`, `keep_ieee`,
+  `reconfigure`, `remove_missing`)
   it imports — refused while ZHA is loaded: disable ZHA first, never run
   both — and gives the hub's new devices ZHA's areas. Both migration
   services are for administrators only.

@@ -23,7 +23,7 @@ from homeassistant.helpers import (
     issue_registry as ir,
 )
 
-from . import const
+from . import const, link_keys
 from .alarm import AlarmPanel
 from .api import (
     API_NETWORK,
@@ -968,6 +968,8 @@ class ZigbeeRsHub:
                 return await self.client.request(req_type, **params)
             return await self.client.request(req_type, timeout=timeout, **params)
         except HubApiError as err:
+            if (asked := link_keys.refusal(err)) is not None:
+                raise asked from err
             raise HomeAssistantError(f"{req_type} failed: {err}") from err
         except HubError as err:
             raise HomeAssistantError(f"{req_type} failed: {err}") from err

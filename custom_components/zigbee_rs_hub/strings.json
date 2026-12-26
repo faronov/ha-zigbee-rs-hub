@@ -957,6 +957,15 @@
     },
     "alarm_not_ready": {
       "message": "The alarm panel is in alarm or its entry delay: disarm it with the code first."
+    },
+    "fewer_keys": {
+      "message": "The hub's radio has room for the link keys of only {kept} of {total} devices. Nothing was changed. The other {lost} would keep working, but may have to be paired again when they lose the network. To go on, call the action again with “Go on without every link key”."
+    },
+    "fewer_keys_unknown": {
+      "message": "The hub cannot find out how many link keys its radio keeps. The backup has those of {total} devices. Nothing was changed. Devices whose key has no room would keep working, but may have to be paired again when they lose the network. To go on, call the action again with “Go on without every link key”."
+    },
+    "fewer_keys_update": {
+      "message": "The hub's radio has room for the link keys of only {kept} of {total} devices. Nothing was changed. Update the radio's firmware first (on the hub's web page, or with the action zigbee_rs_hub.ncp_update): NCP 0.1.14 and newer keeps more keys. If you go on without it (“Go on without every link key”), the other {lost} keep working, but may have to be paired again when they lose the network."
     }
   },
   "services": {
@@ -1272,6 +1281,10 @@
           "name": "Write the coordinator IEEE once",
           "description": "EmberZNet radios: write Zigbee2MQTT's coordinator IEEE to the one-time token (irreversible)."
         },
+        "confirm_fewer_keys": {
+          "name": "Go on without every link key",
+          "description": "Go on although the hub's radio cannot keep the link keys of all devices. The devices without a key keep working, but may have to be paired again when they lose the network. Update the radio first if the hub says so. For hubs with API 1.19 or newer; older hubs do not ask."
+        },
         "keep_ieee": {
           "name": "Keep this radio's IEEE",
           "description": "Do not take Zigbee2MQTT's coordinator IEEE: the devices are configured again."
@@ -1340,6 +1353,10 @@
           "name": "Write the coordinator IEEE once",
           "description": "EmberZNet radios: write ZHA's coordinator IEEE to the one-time token (irreversible)."
         },
+        "confirm_fewer_keys": {
+          "name": "Go on without every link key",
+          "description": "Go on although the hub's radio cannot keep the link keys of all devices. The devices without a key keep working, but may have to be paired again when they lose the network. Update the radio first if the hub says so. For hubs with API 1.19 or newer; older hubs do not ask."
+        },
         "keep_ieee": {
           "name": "Keep this radio's IEEE",
           "description": "Do not take ZHA's coordinator IEEE: the devices are configured again."
@@ -1405,6 +1422,10 @@
         "confirm_ieee_write_once": {
           "name": "Write the coordinator IEEE once",
           "description": "EmberZNet radios: write the backup's coordinator IEEE to the one-time token (irreversible)."
+        },
+        "confirm_fewer_keys": {
+          "name": "Go on without every link key",
+          "description": "Go on although the hub's radio cannot keep the link keys of all devices. The devices without a key keep working, but may have to be paired again when they lose the network. Update the radio first if the hub says so. For hubs with API 1.19 or newer; older hubs do not ask."
         },
         "allow_ieee_change": {
           "name": "Take the backup's coordinator IEEE",

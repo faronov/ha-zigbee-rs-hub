@@ -101,6 +101,7 @@ IMPORT_FROM_ZHA_SCHEMA = vol.Schema(
         vol.Optional("force", default=False): cv.boolean,
         vol.Optional("confirm", default=False): cv.boolean,
         vol.Optional("confirm_ieee_write_once", default=False): cv.boolean,
+        vol.Optional("confirm_fewer_keys", default=False): cv.boolean,
         vol.Optional("keep_ieee", default=False): cv.boolean,
         vol.Optional("skip_backup", default=False): cv.boolean,
         vol.Optional("remove_missing", default=False): cv.boolean,

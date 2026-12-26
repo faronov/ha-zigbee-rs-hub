@@ -38,6 +38,7 @@ API_BACKUP_SUMMARY = (1, 4)  # a failed restore answers `previous_backup`
 API_REMOVAL_WAIT = (1, 6)  # devices/remove waits for the device
 API_STORE_ANNOUNCED = (1, 11)  # hub/system `store.state` is what `store` events announced
 API_ALARM = (1, 16)  # alarm/* and the `alarm_panel` event (zrh-gw03 answers `unsupported`)
+API_LINK_KEY_ROOM = (1, 19)  # a restore asks for `confirm_fewer_keys`
 
 
 def parse_api_version(version: Any) -> tuple[int, int] | None:

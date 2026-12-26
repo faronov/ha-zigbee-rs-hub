@@ -23,7 +23,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import area_registry as ar, device_registry as dr
 
-from . import migrate
+from . import link_keys, migrate
 from .const import DOMAIN
 from .hub import find_device
 
@@ -68,8 +68,8 @@ def _read_file(path: str) -> dict[str, Any]:
         return json.load(f)
 
 
-def import_options(data: dict[str, Any]) -> dict[str, Any]:
-    """The `network/import` options of a service call's fields."""
+def import_options(hub: Any, data: dict[str, Any]) -> dict[str, Any]:
+    """The `network/import` options of a service call's fields, for this hub."""
     options: dict[str, Any] = {}
     for key in ("force", "confirm", "confirm_ieee_write_once", "skip_backup", "remove_missing"):
         if data.get(key):
@@ -78,7 +78,14 @@ def import_options(data: dict[str, Any]) -> dict[str, Any]:
         options["allow_ieee_change"] = False
     if data.get("reconfigure"):
         options["reconfigure"] = data["reconfigure"]
-    return options
+    confirmed = bool(data.get(link_keys.FIELD))
+    return options | link_keys.options(hub.info.get("api_version"), confirmed)
+
+
+def restore_check(result: dict[str, Any]) -> Any:
+    """A preview's restore check for its notification: a refusal's text, or the word."""
+    check = result.get("restore_check")
+    return check.get("message") or check if isinstance(check, dict) else check
 
 
 async def async_import_from_zha(
@@ -108,7 +115,7 @@ async def async_import_from_zha(
             "the ZHA database has no network backup: create one in ZHA (Configure → Download backup) "
             "and pass it as backup"
         )
-    options = import_options(data)
+    options = import_options(hub, data)
     timeout = APPLY_TIMEOUT if apply else PREVIEW_TIMEOUT
 
     async def request(req_type: str, **params: Any) -> Any:
@@ -133,6 +140,7 @@ async def async_import_from_zha(
             f"Imported from ZHA: {d.get('new', 0)} new, {d.get('replace', 0)} replaced, "
             f"{d.get('keep', 0)} kept, {d.get('skip', 0)} skipped; {result.get('groups', 0)} groups. "
             "Devices are verified when they next talk (sleepy ones when they wake). "
+            f"{link_keys.notice(result.get('network'))}"
             "Keep ZHA disabled; once the devices work here, delete the ZHA integration "
             "(its devices then leave Home Assistant).",
             title="zigbee-rs hub: migration from ZHA",
@@ -146,7 +154,7 @@ async def async_import_from_zha(
             f"Preview of the import from ZHA: network {net.get('ext_pan_id')} "
             f"({net.get('action')}, needs {', '.join(net.get('needs', [])) or 'nothing'}), "
             f"{s.get('new', 0)} new, {s.get('replace', 0)} replaced, {s.get('keep', 0)} kept, "
-            f"{s.get('skip', 0)} skipped; restore check: {result.get('restore_check')}. "
+            f"{s.get('skip', 0)} skipped; restore check: {restore_check(result)}. "
             "Disable ZHA, then call the service again with apply.",
             title="zigbee-rs hub: migration from ZHA",
             notification_id=NOTIFICATION,

@@ -13,6 +13,14 @@ the hub firmware each version needs.
 - **Russian names for settings of smart plugs**: child lock, indicator mode,
   power outage memory, and why the plug switched itself off. English names and
   entity IDs stay as they are.
+- **Restore and import when the radio has no room for every link key**: a hub
+  with API 1.19 stops before it changes anything. Home Assistant then says how
+  many devices are affected, or that the hub cannot find it out, and whether to
+  update the radio first. To go on,
+  set the new option **Go on without every link key** (`confirm_fewer_keys`)
+  of `restore_backup`, `import_from_zha` or `import_from_z2m`. After an import
+  the notification names the devices without a key. Nothing changes with older
+  hubs.
 
 ## 0.15.0 (2026-12-24)
 

@@ -358,6 +358,7 @@ class FakeMaintenance:
                 "confirm",
                 "skip_backup",
                 "confirm_ieee_write_once",
+                "confirm_fewer_keys",
                 "allow_ieee_change",
             )
             self.staged = {
@@ -383,6 +384,9 @@ class FakeMaintenance:
                 "(it is backed up first unless skip_backup)",
             )
             return
+        if refusal := self.hub.fewer_keys(staged["flags"]):
+            await err("invalid_value", refusal)
+            return
         previous = self._previous()
         if self.restore_fail_after_leave:
             await ws.send_json(
@@ -406,6 +410,7 @@ class FakeMaintenance:
                 "children": 0,
                 "link_keys_on_ncp": len(staged["devices"]),
                 "notes": [],
+                **self.hub.without_key(),
                 "previous_network_backed_up": True,
                 **previous,
             }

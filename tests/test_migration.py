@@ -333,6 +333,44 @@ async def test_import_from_zha_previews_then_applies_with_zha_stopped(
     assert ours.area_id == ar.async_get(hass).async_get_area_by_name("Hall").id
 
 
+async def test_import_from_zha_asks_before_it_loses_link_keys(
+    hass: HomeAssistant, fake_hub: FakeHub, setup_entry: MockConfigEntry, tmp_path: Path
+) -> None:
+    path = tmp_path / "zigbee.db"
+    make_db(path, 17)
+    hub = setup_entry.runtime_data
+
+    async def call(**data: Any) -> dict[str, Any]:
+        return await hass.services.async_call(
+            DOMAIN,
+            "import_from_zha",
+            {"database": str(path), **data},
+            blocking=True,
+            return_response=True,
+        )
+
+    def told() -> str:
+        return hass.data["persistent_notification"]["zigbee_rs_hub_migration"]["message"]
+
+    # An older hub (0.7.7) does not know the field.
+    hub.info["api_version"] = fake_hub.api_version = "1.18"
+    fake_hub.key_room = (0, 1, True)
+    await call(confirm_fewer_keys=True)
+    assert all("confirm_fewer_keys" not in c for c in fake_hub.calls("network/import/preview"))
+
+    hub.info["api_version"] = fake_hub.api_version = "1.19"
+    await call()
+    assert "restore check: this radio keeps the link keys of only 0 of" in told()
+    with pytest.raises(ServiceValidationError) as refused:
+        await call(apply=True, force=True)
+    assert refused.value.translation_key == "fewer_keys_update"
+
+    applied = await call(apply=True, force=True, confirm_fewer_keys=True)
+    assert applied["result"]["network"]["devices_without_key"]["count"] == 1
+    assert any(c.get("confirm_fewer_keys") for c in fake_hub.calls("network/import"))
+    assert "no room for the link keys of 1 devices (Hall light): they keep working" in told()
+
+
 async def test_an_import_the_hub_could_not_store_is_an_error(
     hass: HomeAssistant, fake_hub: FakeHub, setup_entry: MockConfigEntry, tmp_path: Path
 ) -> None:
