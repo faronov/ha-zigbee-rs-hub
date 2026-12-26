@@ -40,7 +40,9 @@ for a sleeping device or failed (API 1.6, from the device record's
 Assistant's own `devices/remove`; fix: force the removal, or keep the
 device); the hub's storage almost full, full (new devices are not saved)
 or not opened (the hub runs from RAM; API 1.10: `hub/system` `store` at
-every connection, the `store` event). They go when the condition does.
+every connection, the `store` event); the radio restarted itself twice within
+an hour because its Zigbee stack kept failing (API 1.19: `network/info`
+`stack`), for a day after the last restart. They go when the condition does.
 """
 
 from __future__ import annotations
@@ -111,6 +113,11 @@ ISSUE_STORE_ALMOST_FULL = "store_almost_full"
 ISSUE_STORE_FULL = "store_full"
 ISSUE_STORE_UNAVAILABLE = "store_unavailable"
 ISSUE_STORE_ERROR = "store_error"
+ISSUE_RADIO_STACK = "radio_stack"
+# The radio's restarts for a failing stack: this close to each other they are
+# an issue, for this long after the last (s).
+_RADIO_RESTARTS_WITHIN = 3600
+_RADIO_ISSUE_FOR = timedelta(days=1)
 # The host store's `state` (`hub/system` `store`, the `store` event) → its
 # issue; `ok` has none. One issue per state: an ignored `almost_full` does
 # not hide `full`.
@@ -338,6 +345,8 @@ class HubMonitor:
         # older than the event's state.
         self._store_events = 0
         self._store_boot: Any = None
+        # The last of the radio's restarts that are an issue.
+        self._radio_restart: datetime | None = None
         self._store_reading = False
 
     @property
@@ -500,6 +509,7 @@ class HubMonitor:
         for dev_id in known - set(self._devices):
             self._forget(dev_id)
         self._check_devices()
+        self.network_read()
 
     @callback
     def _device(self, rec: dict[str, Any], added: bool) -> None:
@@ -759,6 +769,7 @@ class HubMonitor:
         # The records are stale while the hub is away.
         if self.hub.connected:
             self._check_devices()
+            self._check_radio()
             if self.store is not None and not self._store_reading:
                 # The hub sends no `store` event while its state holds, and
                 # `hub/system` read at a connection inside its hysteresis
@@ -982,6 +993,38 @@ class HubMonitor:
     def removal_deadline(self, deadline: Any) -> str:
         """A removal's deadline (hub time) as local time."""
         return _local(self.hub.hub_time(deadline))
+
+    # The radio (API 1.19).
+
+    @callback
+    def network_read(self) -> None:
+        """`network/info` was read: its `stack`, the restarts as seconds ago."""
+        stack = self.hub.network.get("stack")
+        last, before = (
+            (stack.get("last_restart_s"), stack.get("previous_restart_s"))
+            if isinstance(stack, dict)
+            else (None, None)
+        )
+        self._radio_restart = None
+        if (
+            isinstance(last, int)
+            and isinstance(before, int)
+            and before - last <= _RADIO_RESTARTS_WITHIN
+        ):
+            self._radio_restart = dt_util.utcnow() - timedelta(seconds=last)
+        self._check_radio()
+
+    @callback
+    def _check_radio(self) -> None:
+        last = self._radio_restart
+        if last is None or dt_util.utcnow() - last > _RADIO_ISSUE_FOR:
+            self._delete(issue_id(ISSUE_RADIO_STACK, self._entry_id))
+            return
+        self._create(
+            ISSUE_RADIO_STACK,
+            None,
+            {"restarts": str(self.hub.network["stack"].get("restarts")), "last": _local(last)},
+        )
 
     # The hub's storage (API 1.10).
 

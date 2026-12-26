@@ -394,3 +394,42 @@ async def test_device_offline_and_left(
     assert issue(hass, offline) is not None
     await hass.config_entries.async_unload(config_entry.entry_id)
     assert issue(hass, offline) is None
+
+
+async def test_a_radio_that_restarts_itself_twice_in_an_hour(
+    hass: HomeAssistant, fake_hub: SystemHub, config_entry: MockConfigEntry
+) -> None:
+    ident = issue_id("radio_stack", config_entry)
+
+    async def restarted(last: int, before: int | None, restarts: int = 2) -> ir.IssueEntry | None:
+        """The issue after the hub told of the radio's restarts, so many seconds ago."""
+        fake_hub.network["stack"] = {
+            "restarts": restarts,
+            "last_restart_s": last,
+            "previous_restart_s": before,
+        }
+        await fake_hub.push("network", {"topic": "network_updated", "reason": "stack_health"})
+        network = config_entry.runtime_data.network
+        await wait_for(hass, lambda: network.get("stack") == fake_hub.network["stack"])
+        await hass.async_block_till_done()
+        return issue(hass, ident)
+
+    await setup(hass, config_entry)
+    assert issue(hass, ident) is None
+    assert await restarted(1, None, 1) is None
+    assert await restarted(1, 3700) is None
+    found = await restarted(5, 1800, 3)
+    assert found is not None
+    assert found.translation_placeholders["restarts"] == "3"
+    assert await restarted(2 * 86400, 2 * 86400 + 60) is None
+
+    # It goes a day after the last restart, without news from the hub.
+    assert await restarted(5, 1800) is not None
+    with patch(
+        "custom_components.zigbee_rs_hub.monitor.dt_util.utcnow",
+        return_value=dt_util.utcnow() + timedelta(days=1),
+    ):
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+    assert issue(hass, ident) is None
+    await hass.config_entries.async_unload(config_entry.entry_id)
