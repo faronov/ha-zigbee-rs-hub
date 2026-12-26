@@ -873,7 +873,7 @@
     },
     "radio_stack": {
       "title": "The radio of {hub} keeps restarting itself",
-      "description": "The Zigbee stack of the radio of {hub} kept failing, and the radio restarted itself at least twice within an hour: {restarts} times since the hub started, last at {last}. The network and the devices are kept; each time devices may not answer for about a minute.\n\nUpdate the radio's firmware if there is a newer one. If it goes on, report it at https://github.com/faronov/zigbee-rs-hub/issues with the hub's log.\n\nThis issue goes a day after the last restart."
+      "description": "The Zigbee stack of the radio of {hub} kept failing, and the radio restarted itself at least twice within an hour: {restarts} times since the hub started, last at {last}. The network and the devices are kept; each time devices may not answer for about a minute.\n\nUpdate the radio's firmware if there is a newer one. If it goes on, report it at {url} with the hub's log.\n\nThis issue goes a day after the last restart."
     },
     "store_error": {
       "title": "The storage of {hub} cannot compact: new devices may not be saved",

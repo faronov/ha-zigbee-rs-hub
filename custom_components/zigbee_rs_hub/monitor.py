@@ -118,6 +118,7 @@ ISSUE_RADIO_STACK = "radio_stack"
 # an issue, for this long after the last (s).
 _RADIO_RESTARTS_WITHIN = 3600
 _RADIO_ISSUE_FOR = timedelta(days=1)
+_HUB_ISSUES_URL = "https://github.com/faronov/zigbee-rs-hub/issues"
 # The host store's `state` (`hub/system` `store`, the `store` event) → its
 # issue; `ok` has none. One issue per state: an ignored `almost_full` does
 # not hide `full`.
@@ -1023,7 +1024,11 @@ class HubMonitor:
         self._create(
             ISSUE_RADIO_STACK,
             None,
-            {"restarts": str(self.hub.network["stack"].get("restarts")), "last": _local(last)},
+            {
+                "restarts": str(self.hub.network["stack"].get("restarts")),
+                "last": _local(last),
+                "url": _HUB_ISSUES_URL,
+            },
         )
 
     # The hub's storage (API 1.10).

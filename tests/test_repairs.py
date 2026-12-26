@@ -421,6 +421,7 @@ async def test_a_radio_that_restarts_itself_twice_in_an_hour(
     found = await restarted(5, 1800, 3)
     assert found is not None
     assert found.translation_placeholders["restarts"] == "3"
+    assert found.translation_placeholders["url"].endswith("/faronov/zigbee-rs-hub/issues")
     assert await restarted(2 * 86400, 2 * 86400 + 60) is None
 
     # It goes a day after the last restart, without news from the hub.
