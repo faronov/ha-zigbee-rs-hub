@@ -51,6 +51,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 
+from . import link_keys
 from .api import HubApiError, HubError
 from .const import (
     ATTR_CONFIG_ENTRY_ID,
@@ -648,6 +649,7 @@ class BackupManager:
         allow_ieee_change: bool = True,
         skip_backup: bool = False,
         allow_running_network: bool = False,
+        confirm_fewer_keys: bool = False,
     ) -> dict[str, Any]:
         """Put a backup's network onto the hub's NCP (`network/restore`)."""
         path = await self.async_path_of(file)
@@ -703,6 +705,7 @@ class BackupManager:
             }
             if not allow_ieee_change:
                 flags["allow_ieee_change"] = False
+            flags |= link_keys.options(hub.info.get("api_version"), confirm_fewer_keys)
             last = len(devices) <= RESTORE_BATCH
             try:
                 result = await client.request(
@@ -726,6 +729,8 @@ class BackupManager:
                 # lose its keys.
                 if await self._keep_replaced(err.backup, err.previous_backup, protect):
                     self._notify()
+                if (asked := link_keys.refusal(err)) is not None:
+                    raise asked from err
                 raise HomeAssistantError(f"network/restore failed: {err}") from err
             except HubError as err:
                 raise HomeAssistantError(f"network/restore failed: {err}") from err
@@ -849,6 +854,7 @@ RESTORE_SCHEMA = vol.Schema(
         vol.Optional("force", default=False): cv.boolean,
         vol.Optional("confirm", default=False): cv.boolean,
         vol.Optional("confirm_ieee_write_once", default=False): cv.boolean,
+        vol.Optional("confirm_fewer_keys", default=False): cv.boolean,
         vol.Optional("allow_ieee_change", default=True): cv.boolean,
         vol.Optional("skip_backup", default=False): cv.boolean,
         vol.Optional("allow_running_network", default=False): cv.boolean,
@@ -912,6 +918,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             allow_ieee_change=data["allow_ieee_change"],
             skip_backup=data["skip_backup"],
             allow_running_network=data["allow_running_network"],
+            confirm_fewer_keys=data["confirm_fewer_keys"],
         )
 
     async def list_backups(call: ServiceCall) -> ServiceResponse:

@@ -1,5 +1,5 @@
 [English](README.md) | **Русский**
-<!-- source: README.md sha256:2fff1e2f6d20 -->
+<!-- source: README.md sha256:b0f36ce42af1 -->
 
 # zigbee-rs hub для Home Assistant
 
@@ -137,7 +137,10 @@ Thread Border Router с NCP на ESP32-H2, SONOFF Dongle Max, lite-редакц�
   хранит сеть, требует `force` (отказ ещё до бэкапа), записи другой сети в
   хабе — `confirm`, одноразовый токен IEEE радио EmberZNet —
   `confirm_ieee_write_once`; `allow_ieee_change: false` оставляет IEEE
-  радио. Восстанавливается только сеть: имена, автоматизации и настройки
+  радио. Радио, в котором не хватает места для ключей связи всех устройств,
+  требует `confirm_fewer_keys` (его просят хабы с API 1.19; ошибка говорит,
+  сколько устройств затронуто и нужно ли сначала обновить радио).
+  Восстанавливается только сеть: имена, автоматизации и настройки
   из снимка — для справки.
 - **Прошивка хаба** (Hub firmware, `update` на устройстве хаба) на хабах с
   API самообновления (`firmware` в `maintenance` из `hub/info`: SONOFF
@@ -295,7 +298,8 @@ Thread Border Router с NCP на ESP32-H2, SONOFF Dongle Max, lite-редакц�
   backup в ZHA) вместе с именами и зонами устройств ZHA из реестров HA и
   показывает предпросмотр импорта в хабе (в ответе и в постоянном
   уведомлении); с `apply` (и `force`, `confirm`,
-  `confirm_ieee_write_once`, `keep_ieee`, `reconfigure`, `remove_missing`)
+  `confirm_ieee_write_once`, `confirm_fewer_keys`, `keep_ieee`,
+  `reconfigure`, `remove_missing`)
   выполняет импорт — но не пока ZHA загружена: сначала отключите ZHA и
   никогда не запускайте обе интеграции сразу — и назначает новым
   устройствам хаба зоны из ZHA. Оба действия миграции — только для

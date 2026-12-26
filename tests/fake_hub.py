@@ -12,6 +12,7 @@ from aiohttp import WSMsgType, web
 
 from custom_components.zigbee_rs_hub.api import (
     API_ALARM,
+    API_LINK_KEY_ROOM,
     API_NETWORK,
     API_NETWORK_LOG,
     API_REMOVAL_WAIT,
@@ -537,6 +538,9 @@ class FakeHub:
         self.import_stage: dict[str, Any] = {}
         # `stored` of the next apply's result (a registry that is not writable).
         self.import_stored = True
+        # API 1.19: (link keys the radio keeps, None: it does not say; devices of
+        # the backup; whether an update of the radio helps); None: all have room.
+        self.key_room: tuple[int | None, int, bool] | None = None
         self.command_errors: dict[str, dict[str, str]] = {}
         # API 1.6 `devices/remove` per device: `confirm` (default),
         # `sleeping`, `race` or `fail` (see `_remove`).
@@ -710,11 +714,47 @@ class FakeHub:
         self.states[uid] = msg
         await self.push("entities", {"topic": "entity_state", **msg})
 
-    async def _import(self, kind: str, req: dict[str, Any], ok: Any) -> None:
+    def fewer_keys(self, req: dict[str, Any]) -> str | None:
+        """Why a hub with API 1.19 refuses a restore or an import of more keys than fit."""
+        if (
+            self.key_room is None
+            or not api_has(self.api_version, API_LINK_KEY_ROOM)
+            or req.get("confirm_fewer_keys")
+        ):
+            return None
+        fit, keys, update = self.key_room
+        if fit is None:
+            return (
+                "the hub cannot find out how many link keys this radio keeps, and the backup has "
+                f"those of {keys} devices. Devices whose key does not fit would keep working, but "
+                "may have to be paired again when they lose the network. Nothing was changed; set "
+                "confirm_fewer_keys to go on"
+            )
+        update_first = (
+            "Update the radio first (web page: Zigbee radio firmware): from NCP 0.1.14 on it "
+            "keeps up to 256, on a CC2652P7 128. "
+        )
+        return (
+            f"this radio keeps the link keys of only {fit} of the backup's {keys} devices. The "
+            "others would keep working, but may have to be paired again when they lose the "
+            f"network. {update_first if update else ''}Nothing was changed; set "
+            "confirm_fewer_keys to go on without them"
+        )
+
+    def without_key(self) -> dict[str, Any]:
+        """`devices_without_key` of an answer (API 1.19)."""
+        if self.key_room is None or not api_has(self.api_version, API_LINK_KEY_ROOM):
+            return {}
+        left = self.key_room[1] - (self.key_room[0] or 0)
+        named = [{"id": "zb:0017880100f1e2d3", "name": "Hall light"}]
+        return {"devices_without_key": {"count": left, "devices": named[:left]}}
+
+    async def _import(self, kind: str, req: dict[str, Any], ok: Any, err: Any) -> None:
         """`network/import(/preview)`, staged like the hub: rows per batch."""
         if "document" in req:
             self.import_stage = {"devices": [], "groups": [], "network_devices": 0}
             self.import_stage["network"] = req["document"]["network"]
+            self.import_stage["refusal"] = self.fewer_keys(req)
             for k in ("devices", "groups"):
                 self.import_stage[k] += req["document"].get(k) or []
         stage = self.import_stage
@@ -756,15 +796,20 @@ class FakeHub:
                     "network": network,
                     "devices": rows,
                     "summary": summary,
-                    "restore_check": "ok",
+                    "restore_check": {"code": "invalid_value", "message": stage["refusal"]}
+                    if stage["refusal"]
+                    else "ok",
                     "groups": len(stage["groups"]),
                     "not_imported": {"count": 0, "devices": []},
                 }
             )
             return
+        if stage["refusal"]:
+            await err("invalid_value", stage["refusal"])
+            return
         await ok(
             {
-                "network": {**network, "action": "restored"},
+                "network": {**network, "action": "restored", **self.without_key()},
                 "devices": summary,
                 "groups": len(stage["groups"]),
                 "failed": 0,
@@ -970,7 +1015,7 @@ class FakeHub:
                 self.network["permit_join_s"] = min(req["duration_s"], self.permit_join_cap)
             await ok(None)
         elif kind in ("network/import/preview", "network/import"):
-            await self._import(kind, req, ok)
+            await self._import(kind, req, ok, err)
         elif kind == "network/info" and api_has(self.api_version, API_NETWORK):
             await ok(copy.deepcopy(self.network))
         elif kind == "network/events" and api_has(self.api_version, API_NETWORK_LOG):

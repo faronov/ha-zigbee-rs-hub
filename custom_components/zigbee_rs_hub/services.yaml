@@ -279,6 +279,10 @@ import_from_z2m:
       default: false
       selector:
         boolean:
+    confirm_fewer_keys:
+      default: false
+      selector:
+        boolean:
     keep_ieee:
       default: false
       selector:
@@ -345,6 +349,10 @@ import_from_zha:
       default: false
       selector:
         boolean:
+    confirm_fewer_keys:
+      default: false
+      selector:
+        boolean:
     keep_ieee:
       default: false
       selector:
@@ -402,6 +410,10 @@ restore_backup:
       selector:
         boolean:
     confirm_ieee_write_once:
+      default: false
+      selector:
+        boolean:
+    confirm_fewer_keys:
       default: false
       selector:
         boolean:

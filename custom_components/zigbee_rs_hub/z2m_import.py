@@ -31,7 +31,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.hassio import is_hassio
 from homeassistant.util import dt as dt_util
 
-from . import migrate
+from . import link_keys, migrate
 from .const import DOMAIN
 from .hub import find_device
 from .zha_import import (
@@ -40,6 +40,7 @@ from .zha_import import (
     PREVIEW_TIMEOUT,
     apply_areas,
     import_options,
+    restore_check,
     source_names,
 )
 
@@ -540,7 +541,7 @@ async def async_import_from_z2m(
         return await hub.async_request(req_type, timeout=timeout, **params)
 
     req_type = "network/import" if apply else "network/import/preview"
-    result, rows = await migrate.send(request, req_type, doc, import_options(data))
+    result, rows = await migrate.send(request, req_type, doc, import_options(hub, data))
     result.pop("backup", None)
     answer: dict[str, Any] = {
         "path": path,
@@ -562,7 +563,7 @@ async def async_import_from_z2m(
             f"Preview of the import from Zigbee2MQTT ({path}): network {net.get('ext_pan_id')} "
             f"({net.get('action')}, needs {', '.join(net.get('needs', [])) or 'nothing'}), "
             f"{s.get('new', 0)} new, {s.get('replace', 0)} replaced, {s.get('keep', 0)} kept, "
-            f"{s.get('skip', 0)} skipped; restore check: {result.get('restore_check')}. "
+            f"{s.get('skip', 0)} skipped; restore check: {restore_check(result)}. "
             "Stop Zigbee2MQTT, then call the action again with apply.",
             title="zigbee-rs hub: migration from Zigbee2MQTT",
             notification_id=NOTIFICATION,
@@ -579,6 +580,7 @@ async def async_import_from_z2m(
         f"Imported from Zigbee2MQTT: {d.get('new', 0)} new, {d.get('replace', 0)} replaced, "
         f"{d.get('keep', 0)} kept, {d.get('skip', 0)} skipped; {result.get('groups', 0)} groups. "
         "Devices are verified when they next talk (sleepy ones when they wake). "
+        f"{link_keys.notice(result.get('network'))}"
         "Keep Zigbee2MQTT stopped; once the devices work here, remove it (and its MQTT "
         "devices in Home Assistant).",
         title="zigbee-rs hub: migration from Zigbee2MQTT",

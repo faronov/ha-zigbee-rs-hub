@@ -281,6 +281,69 @@ async def test_restore_backup(
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 
+@pytest.mark.parametrize(("update", "key"), [(True, "fewer_keys_update"), (False, "fewer_keys")])
+async def test_restore_asks_before_it_loses_link_keys(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    update: bool,
+    key: str,
+) -> None:
+    fake_hub.api_version = "1.19"
+    fake_hub.key_room = (64, 100, update)
+    fake_hub.maint.backup = ocb(devices=20)
+    await _setup(hass, config_entry)
+    name = (await _backup_now(hass))["backups"][config_entry.entry_id]["file"]
+
+    with pytest.raises(ServiceValidationError) as refused:
+        await _restore(hass, file=name, force=True)
+    assert refused.value.translation_key == key
+    assert refused.value.translation_placeholders == {"kept": "64", "total": "100", "lost": "36"}
+    text = str(refused.value)
+    assert "64 of 100 devices" in text
+    assert "Go on without every link key" in text
+    assert ("Update the radio's firmware first" in text) is update
+    fake_hub.key_room = (None, 100, False)
+    with pytest.raises(ServiceValidationError, match="cannot find out how many") as refused:
+        await _restore(hass, file=name, force=True)
+    assert refused.value.translation_placeholders == {"total": "100"}
+    assert fake_hub.maint.restored is None
+
+    fake_hub.key_room = (64, 100, update)
+    res = await _restore(hass, file=name, force=True, confirm_fewer_keys=True)
+    assert fake_hub.maint.restore_flags["confirm_fewer_keys"] is True
+    assert res["devices_without_key"]["count"] == 36
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_an_older_hub_never_gets_the_link_key_option(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry
+) -> None:
+    # Hub 0.7.7.
+    fake_hub.api_version = "1.18"
+    fake_hub.key_room = (64, 100, True)
+    await _setup(hass, config_entry)
+    name = (await _backup_now(hass))["backups"][config_entry.entry_id]["file"]
+    res = await _restore(hass, file=name, force=True, confirm_fewer_keys=True)
+    assert all("confirm_fewer_keys" not in c for c in fake_hub.calls("network/restore"))
+    assert "devices_without_key" not in res
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_a_refusal_worded_otherwise_shows_the_hubs_text(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _setup(hass, config_entry)
+    name = (await _backup_now(hass))["backups"][config_entry.entry_id]["file"]
+    monkeypatch.setattr(fake_hub, "fewer_keys", lambda _: "too many keys; set confirm_fewer_keys")
+    with pytest.raises(HomeAssistantError, match="too many keys; set confirm_fewer_keys"):
+        await _restore(hass, file=name, force=True)
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
 async def test_restore_keeps_its_source_file(
     hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry
 ) -> None:

@@ -360,6 +360,24 @@ async def test_import_preview_and_apply(
     assert dev.name == "Kitchen/temperature"
 
 
+async def test_import_asks_before_it_loses_link_keys(
+    hass: HomeAssistant, fake_hub: FakeHub, setup_entry: MockConfigEntry, tmp_path: Path
+) -> None:
+    data_dir = make_dir(tmp_path / "zigbee2mqtt")
+    setup_entry.runtime_data.info["api_version"] = fake_hub.api_version = "1.19"
+    fake_hub.key_room = (0, 1, False)
+    call = {"path": str(data_dir), "apply": True, "force": True}
+    with pytest.raises(ServiceValidationError) as refused:
+        await hass.services.async_call(DOMAIN, "import_from_z2m", call, blocking=True)
+    assert refused.value.translation_key == "fewer_keys"
+    assert not fake_hub.devices.get("zb:00158d0003c4d5e6")
+
+    await hass.services.async_call(
+        DOMAIN, "import_from_z2m", {**call, "confirm_fewer_keys": True}, blocking=True
+    )
+    assert fake_hub.devices.get("zb:00158d0003c4d5e6")
+
+
 async def test_import_refused_while_z2m_runs(
     hass: HomeAssistant, fake_hub: FakeHub, setup_entry: MockConfigEntry, tmp_path: Path
 ) -> None:
