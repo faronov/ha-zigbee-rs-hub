@@ -8,6 +8,15 @@ with the hub firmware, from `integrations/home-assistant` of
 history is kept in this repository). The README's compatibility table lists
 the hub firmware each version needs.
 
+## Unreleased
+
+- **The integration's page shows the hub's version and the radio's Zigbee stack
+  with its version** under the hub, e.g. `Hub 0.7.8 · Z-Stack ZNP 20240710`,
+  `Hub 0.7.8 · EmberZNet 9.1.0.0` or `Hub 0.7.8 · zigbee-rs NCP 0.1.15`, instead
+  of only the radio's kind. The line follows an update of the hub or of the
+  radio. A Linux hub with a name of its own (`--name`) does not tell its version
+  there: only the radio is shown.
+
 ## 0.16.0 (2026-12-27)
 
 For hub 0.7.8 (API 1.19; [zigbee-rs-hub 0.7.8](https://github.com/faronov/zigbee-rs-hub/releases/tag/hub-v0.7.8)).

@@ -484,6 +484,7 @@ class FakeHub:
         self.token = TOKEN
         self.name = "zigbee-rs-hub 0.2.4"
         self.hub_info = True
+        self.ncp_info: dict[str, Any] = {"ncp_board": "esp32h2", "ncp_product": "zigbee-rs NCP"}
         # `hub/info` `coordinator_ieee`; None: the radio is not up yet (the
         # hub leaves the key out).
         self.coordinator_ieee: str | None = COORDINATOR_IEEE
@@ -972,8 +973,7 @@ class FakeHub:
                         if self.coordinator_ieee is not None
                         else {}
                     ),
-                    "ncp_board": "esp32h2",
-                    "ncp_product": "zigbee-rs NCP",
+                    **self.ncp_info,
                     **(
                         {"automations": {"format": 1, "max_rules": 64}}
                         if self.automations is not None

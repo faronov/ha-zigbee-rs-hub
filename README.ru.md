@@ -1,5 +1,5 @@
 [English](README.md) | **Русский**
-<!-- source: README.md sha256:7ca5cd9760ba -->
+<!-- source: README.md sha256:3898b48ecb6b -->
 
 # zigbee-rs hub для Home Assistant
 
@@ -804,7 +804,7 @@ Updates*): установите и перезапустите Home Assistant.
 |---|---|
 | `auth_required` → `auth {token}` → `auth_ok` | данные записи интеграции (`host`, `port`, `token`); `auth_invalid` → повторная аутентификация |
 | `coordinator_ieee` из `hub/info` | уникальный ID записи (хабы без `hub/info`: `host:port`, заменяется на IEEE, как только хаб его сообщит); серийный номер устройства хаба |
-| `name`, `ncp_product` из `hub/info` | версия прошивки (`zigbee-rs-hub 0.2.4` → `0.2.4`) и модель устройства хаба |
+| `name`, `ncp_product`, `ncp_fw` из `hub/info`; `ncp` из network/info | версия прошивки (`zigbee-rs-hub 0.2.4` → `0.2.4`) и модель устройства хаба (`Hub 0.7.8 · EmberZNet 9.1.0.0`: версия хаба и стек радио) |
 | снимок `subscribe ["devices", "entities", "events"]` (+ `"network"` с API 1.1) | устройства, сущности, состояния и сведения о сети (заново после каждого переподключения) |
 | топик `network` (API 1.1): `permit_join {remaining_s}`, `network_state {state}` | «Подключение разрешено» / «Подключение разрешено до», «Состояние сети» |
 | `network/permit_join` из HA (API 1.1) | «Подключение разрешено» включается сразу на запрошенное время (только для всей сети), затем сверяется с `permit_join_s` из `network/info`; хабам не нужно отправлять событие `permit_join` для окна, которое открыл клиент |

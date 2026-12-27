@@ -57,6 +57,106 @@ async def wait_for(hass: HomeAssistant, cond: Callable[[], bool], timeout: float
             await hass.async_block_till_done()
 
 
+def hub_model(hass: HomeAssistant, entry: MockConfigEntry) -> str | None:
+    """The line HA's integration page shows under the hub."""
+    dev = find_device(dr.async_get(hass), (DOMAIN, f"hub_{entry.entry_id}"), entry.entry_id)
+    assert dev is not None
+    return dev.model
+
+
+def set_radio(fake_hub: FakeHub, product: str | None, fw: str | None) -> None:
+    """The radio as `hub/info` and `network/info` name it; None: not known (yet)."""
+    if product is None and fw is None:
+        fake_hub.ncp_info = {}
+        fake_hub.network.pop("ncp", None)
+        return
+    fake_hub.ncp_info = {"ncp_board": "", "ncp_product": product, "ncp_fw": fw}
+    fake_hub.network["ncp"] = {"fw": fw, "board": "", "product": product}
+
+
+ZNP = ("Z-Stack ZNP", "Z-Stack 3.x.0 20240710 (MT 2.7.2, transport 2)")
+
+
+@pytest.mark.parametrize(
+    ("name", "product", "fw", "model"),
+    [
+        ("zigbee-rs-hub 0.7.8 (AVATTO GW90-TI)", *ZNP, "Hub 0.7.8 · Z-Stack ZNP 20240710"),
+        ("zigbee-rs-hub 0.7.8", "", "EmberZNet 9.1.0.0 build 0", "Hub 0.7.8 · EmberZNet 9.1.0.0"),
+        ("zigbee-rs-hub 0.7.8", "zigbee-rs-ncp", "0.1.15", "Hub 0.7.8 · zigbee-rs NCP 0.1.15"),
+        (
+            "zigbee-rs-hub 0.7.8",
+            "zigbee-rs-ncp",
+            "0.1.16-rc.1",
+            "Hub 0.7.8 · zigbee-rs NCP 0.1.16-rc.1",
+        ),
+        # A part that is not known; a Linux hub with a name of its own.
+        ("zigbee-rs-hub 0.7.8", None, None, "Hub 0.7.8"),
+        ("zigbee-rs-hub 0.7.8", "Z-Stack ZNP", "", "Hub 0.7.8 · Z-Stack ZNP"),
+        ("Attic 2", *ZNP, "Z-Stack ZNP 20240710"),
+        ("Attic 2", None, None, "zigbee-rs-hub"),
+    ],
+)
+async def test_hub_model_names_hub_and_stack_versions(
+    hass: HomeAssistant,
+    fake_hub: FakeHub,
+    config_entry: MockConfigEntry,
+    name: str,
+    product: str | None,
+    fw: str | None,
+    model: str,
+) -> None:
+    fake_hub.name = name
+    set_radio(fake_hub, product, fw)
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    assert hub_model(hass, config_entry) == model
+
+
+async def test_hub_model_follows_updates_and_keeps_the_radio_while_the_hub_starts(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry
+) -> None:
+    fake_hub.name = "zigbee-rs-hub 0.7.8"
+    set_radio(fake_hub, "zigbee-rs-ncp", "0.1.14")
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    assert hub_model(hass, config_entry) == "Hub 0.7.8 · zigbee-rs NCP 0.1.14"
+    seen: list[str | None] = []
+    hass.bus.async_listen(
+        dr.EVENT_DEVICE_REGISTRY_UPDATED, lambda _e: seen.append(hub_model(hass, config_entry))
+    )
+
+    # The radio's update: a new session on the same connection.
+    set_radio(fake_hub, "zigbee-rs-ncp", "0.1.15")
+    await fake_hub.push("network", {"topic": "hub_updated", "ncp_fw": "0.1.15"})
+    await wait_for(
+        hass, lambda: hub_model(hass, config_entry) == "Hub 0.7.8 · zigbee-rs NCP 0.1.15"
+    )
+
+    # The hub's update: it comes back before its radio's session is up.
+    set_radio(fake_hub, None, None)
+    await fake_hub.drop()
+    await wait_for(hass, lambda: not config_entry.runtime_data.connected)
+    assert hub_model(hass, config_entry) == "Hub 0.7.8 · zigbee-rs NCP 0.1.15"
+    fake_hub.name = "zigbee-rs-hub 0.7.9"
+    await wait_for(hass, lambda: config_entry.runtime_data.connected)
+    assert hub_model(hass, config_entry) == "Hub 0.7.9 · zigbee-rs NCP 0.1.15"
+
+    # Home Assistant restarts meanwhile: the last radio is in the device registry.
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    assert hub_model(hass, config_entry) == "Hub 0.7.9 · zigbee-rs NCP 0.1.15"
+
+    # Another radio.
+    set_radio(fake_hub, *ZNP)
+    await fake_hub.push(
+        "network", {"topic": "hub_updated", "ncp_product": ZNP[0], "ncp_fw": ZNP[1]}
+    )
+    await wait_for(
+        hass, lambda: hub_model(hass, config_entry) == "Hub 0.7.9 · Z-Stack ZNP 20240710"
+    )
+    # Never a shorter text in between.
+    assert all(m is not None and " · " in m and m[-1].isdigit() for m in seen), seen
+
+
 async def test_devices_and_entities(hass: HomeAssistant, setup_entry: MockConfigEntry) -> None:
     assert setup_entry.state is ConfigEntryState.LOADED
     devices = dr.async_get(hass)
@@ -64,7 +164,7 @@ async def test_devices_and_entities(hass: HomeAssistant, setup_entry: MockConfig
     assert hub_dev is not None
     assert hub_dev.sw_version == "0.2.4"
     assert hub_dev.serial_number == COORDINATOR_IEEE
-    assert hub_dev.model == "zigbee-rs NCP"
+    assert hub_dev.model == "Hub 0.2.4 · zigbee-rs NCP 0.1.0"
 
     light_dev = find_device(devices, (DOMAIN, LIGHT_DEV), setup_entry.entry_id)
     assert light_dev is not None
