@@ -180,8 +180,10 @@ async def test_hubctl_sim(hass: HomeAssistant, hubctl: Hubctl) -> None:
     assert entry.state is ConfigEntryState.LOADED
 
     hub_dev = find_device(dr.async_get(hass), (DOMAIN, f"hub_{entry.entry_id}"), entry.entry_id)
-    # `hubctl` names itself without a version.
-    assert re.fullmatch(re.escape(SIM_STACK) + r"[\d.]+", hub_dev.model), hub_dev.model
+    # `hubctl` names itself without a version; `hub/info` has it since API 1.20.
+    has_version = api_has(entry.runtime_data.info.get("api_version"), (1, 20))
+    model = (r"Hub \d[\d.]+ · " if has_version else "") + re.escape(SIM_STACK) + r"[\d.]+"
+    assert re.fullmatch(model, hub_dev.model), hub_dev.model
     assert hub_dev.serial_number == SIM_COORDINATOR_IEEE
     connected = er.async_get(hass).async_get_entity_id(
         "binary_sensor", DOMAIN, f"{entry.entry_id}_connected"
