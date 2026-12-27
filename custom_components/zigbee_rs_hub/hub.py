@@ -100,11 +100,14 @@ def automation_key(rule_id: str) -> str:
     return f"automation/{rule_id}"
 
 
-def hub_version(name: str | None) -> str | None:
-    """Firmware version from a hub name: `zigbee-rs-hub 0.2.4`, `zigbee-rs-hub 0.3.0 (board)`."""
-    if not name:
-        return None
-    for word in name.split():
+def hub_version(info: dict[str, Any]) -> str | None:
+    """Firmware version of `hub/info`.
+
+    `version` (API 1.20), else from the name: `zigbee-rs-hub 0.2.4`, `zigbee-rs-hub 0.3.0 (board)`.
+    """
+    if version := info.get("version"):
+        return str(version)
+    for word in str(info.get("name") or "").split():
         if word[:1].isdigit():
             return word
     return None
@@ -703,13 +706,14 @@ class ZigbeeRsHub:
         )
         if stack and not (self._stack or "").startswith(f"{stack} "):
             self._stack = stack
-        version = _HUB_NAME.match(str(self.info.get("name") or ""))
-        parts = (f"Hub {version.group(1)}" if version else None, self._stack)
+        version = self.info.get("version")
+        if not version and (match := _HUB_NAME.match(str(self.info.get("name") or ""))):
+            version = match.group(1)
+        parts = (f"Hub {version}" if version else None, self._stack)
         return " · ".join(p for p in parts if p) or "zigbee-rs-hub"
 
     @callback
     def _update_hub_device(self) -> None:
-        name = self.info.get("name") or "zigbee-rs hub"
         ncp = self.network.get("ncp") if isinstance(self.network.get("ncp"), dict) else {}
         hw = " ".join(
             x for x in (ncp.get("board"), f"(NCP {ncp['fw']})" if ncp.get("fw") else None) if x
@@ -722,7 +726,7 @@ class ZigbeeRsHub:
                 manufacturer="zigbee-rs",
                 model=self._hub_model(ncp),
                 name=self.entry.title,
-                sw_version=hub_version(name),
+                sw_version=hub_version(self.info),
                 hw_version=hw or None,
                 serial_number=self.coordinator_ieee,
                 configuration_url=self.url.replace("ws://", "http://", 1).rsplit("/", 1)[0] + "/",

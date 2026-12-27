@@ -8,6 +8,13 @@ with the hub firmware, from `integrations/home-assistant` of
 history is kept in this repository). The README's compatibility table lists
 the hub firmware each version needs.
 
+## Unreleased
+
+- **A Linux hub with a name of its own (`--name`) shows its version too**, under
+  the hub on the integration's page and as the installed version of the hub's
+  update. It needs a hub newer than 0.7.8 (API 1.20); with older hubs nothing
+  changes.
+
 ## 0.16.1 (2026-12-27)
 
 Works with the same hubs as 0.16.0; the hub needs no update. Restart Home

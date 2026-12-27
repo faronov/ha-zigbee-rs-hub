@@ -483,6 +483,7 @@ class FakeHub:
         """An empty-handed fake with the default network."""
         self.token = TOKEN
         self.name = "zigbee-rs-hub 0.2.4"
+        self.version: str | None = None  # `hub/info` `version` (API 1.20)
         self.hub_info = True
         self.ncp_info: dict[str, Any] = {"ncp_board": "esp32h2", "ncp_product": "zigbee-rs NCP"}
         # `hub/info` `coordinator_ieee`; None: the radio is not up yet (the
@@ -960,6 +961,7 @@ class FakeHub:
             await ok(
                 extra
                 | self.maint.info()
+                | ({"version": self.version} if self.version else {})
                 | {
                     "name": self.name,
                     "api_version": self.api_version,

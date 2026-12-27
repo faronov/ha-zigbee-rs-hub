@@ -751,7 +751,7 @@ From then on HACS tracks the installed version.
 |---|---|
 | `auth_required` → `auth {token}` → `auth_ok` | config entry data (`host`, `port`, `token`); `auth_invalid` → reauth flow |
 | `hub/info` `coordinator_ieee` | config entry unique ID (hubs without `hub/info`: `host:port`, moved to the IEEE once the hub reports it); hub device serial number |
-| `hub/info` `name`, `ncp_product`, `ncp_fw`; network/info `ncp` | hub device firmware version (`zigbee-rs-hub 0.2.4` → `0.2.4`) and model (`Hub 0.7.8 · EmberZNet 9.1.0.0`: the hub's version and the radio's stack) |
+| `hub/info` `version` (API 1.20), `name`, `ncp_product`, `ncp_fw`; network/info `ncp` | hub device firmware version (`version`, else from the name: `zigbee-rs-hub 0.2.4` → `0.2.4`) and model (`Hub 0.7.8 · EmberZNet 9.1.0.0`: the hub's version and the radio's stack) |
 | `subscribe ["devices", "entities", "events"]` (+ `"network"` on API 1.1) snapshot | devices, entities, states and network facts (again after every reconnect) |
 | `network` topic (API 1.1): `permit_join {remaining_s}`, `network_state {state}` | Permit join / Permit join ends, Network state |
 | `network/permit_join` from HA (API 1.1) | Permit join on at once for the requested duration (whole network only), then reconciled with `network/info` `permit_join_s`; hubs need not send a `permit_join` event for a window the host opened |
