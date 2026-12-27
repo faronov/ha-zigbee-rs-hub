@@ -64,10 +64,10 @@ jobs:
         # 0.4.4 (API 1.6: device removal waits for the device), hub 0.5.0
         # (API 1.10: crash reports, install codes, storage state), hub 0.6.0
         # (API 1.11: network health, catalog modes, the store's error state), hub
-        # 0.7.4 (API 1.16: no Permit join without a network, alarm panel) and
+        # 0.7.4 (API 1.16: no Permit join without a network, alarm panel),
         # hub 0.7.7 (API 1.18: the last one that restores without asking about
-        # link keys).
-        hub_ref: ${{ fromJSON((inputs.hub_ref || vars.HUB_REF) && format('["{0}"]', inputs.hub_ref || vars.HUB_REF) || '["hub-v0.4.1", "hub-v0.4.2", "hub-v0.4.4", "hub-v0.5.0", "hub-v0.6.0", "hub-v0.7.4", "hub-v0.7.7"]') }}
+        # link keys) and hub 0.7.8 (API 1.19: asks).
+        hub_ref: ${{ fromJSON((inputs.hub_ref || vars.HUB_REF) && format('["{0}"]', inputs.hub_ref || vars.HUB_REF) || '["hub-v0.4.1", "hub-v0.4.2", "hub-v0.4.4", "hub-v0.5.0", "hub-v0.6.0", "hub-v0.7.4", "hub-v0.7.7", "hub-v0.7.8"]') }}
     env:
       HUB_REF: ${{ matrix.hub_ref }}
       HUBCTL: ${{ github.workspace }}/zigbee-rs-hub/target/debug/hubctl

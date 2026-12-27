@@ -846,7 +846,7 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs ruff and
 pytest (pytest also on the minimum Home Assistant, 2025.6:
 `requirements-test-minimum.txt`, Python 3.13), the end-to-end tests on both backends against each hub release of
 the `e2e` job's matrix (`hub-v0.4.1`, `hub-v0.4.2`, `hub-v0.4.4`,
-`hub-v0.5.0`, `hub-v0.6.0`, `hub-v0.7.4` and `hub-v0.7.7`; the workflow input
+`hub-v0.5.0`, `hub-v0.6.0`, `hub-v0.7.4`, `hub-v0.7.7` and `hub-v0.7.8`; the workflow input
 `hub_ref` or the repository variable `HUB_REF` runs one ref instead), the
 end-to-end tests on the ZNP backend against the hub's current candidate
 (`e2e-candidate`: zigbee-rs-hub `main`, or the workflow input
