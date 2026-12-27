@@ -8,24 +8,31 @@ with the hub firmware, from `integrations/home-assistant` of
 history is kept in this repository). The README's compatibility table lists
 the hub firmware each version needs.
 
-## Unreleased
+## 0.16.0 (2026-12-27)
+
+For hub 0.7.8 (API 1.19; [zigbee-rs-hub 0.7.8](https://github.com/faronov/zigbee-rs-hub/releases/tag/hub-v0.7.8)).
+Older hubs keep working as before, and your devices and entities stay as they
+are. It needs Home Assistant 2025.6 or newer, as 0.15.0 did.
+
+**With hub 0.7.8**
+
+- **Restore and import ask before link keys are lost.** Not every radio can keep
+  the link key of every device. The hub then stops before it changes anything.
+  Home Assistant says how many devices are affected, or that the hub cannot find
+  it out, and whether to update the radio first. To go on, set the new option
+  **Go on without every link key** (`confirm_fewer_keys`) of `restore_backup`,
+  `import_from_zha` or `import_from_z2m`. After an import the notification names
+  the devices without a key.
+- **A repair issue for a radio that keeps restarting itself**: shown when the
+  Zigbee stack of a zigbee-rs radio kept failing and the radio restarted itself
+  at least twice within an hour. The network and the devices are kept. The issue
+  goes a day after the last restart. The radio needs NCP 0.1.15 or newer.
+
+**With any hub**
 
 - **Russian names for settings of smart plugs**: child lock, indicator mode,
   power outage memory, and why the plug switched itself off. English names and
   entity IDs stay as they are.
-- **Restore and import when the radio has no room for every link key**: a hub
-  with API 1.19 stops before it changes anything. Home Assistant then says how
-  many devices are affected, or that the hub cannot find it out, and whether to
-  update the radio first. To go on,
-  set the new option **Go on without every link key** (`confirm_fewer_keys`)
-  of `restore_backup`, `import_from_zha` or `import_from_z2m`. After an import
-  the notification names the devices without a key. Nothing changes with older
-  hubs.
-- **Repair issue for a radio that keeps restarting itself**: shown when the
-  Zigbee stack of a zigbee-rs radio kept failing and the radio restarted itself
-  at least twice within an hour. The network and the devices are kept. The issue
-  goes a day after the last restart. It needs a hub with API 1.19 and a radio
-  with an NCP after 0.1.14.
 
 ## 0.15.0 (2026-12-24)
 
