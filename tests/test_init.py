@@ -112,6 +112,21 @@ async def test_hub_model_names_hub_and_stack_versions(
     assert hub_model(hass, config_entry) == model
 
 
+async def test_hub_version_field_goes_before_the_name(
+    hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry
+) -> None:
+    """A Linux hub with a name of its own tells its version in `hub/info` (API 1.20)."""
+    fake_hub.name = "Attic 2"
+    fake_hub.version = "0.7.9"
+    set_radio(fake_hub, *ZNP)
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    assert hub_model(hass, config_entry) == "Hub 0.7.9 · Z-Stack ZNP 20240710"
+    hub = config_entry.runtime_data
+    dev = find_device(dr.async_get(hass), hub.hub_identifier, config_entry.entry_id)
+    assert dev is not None and dev.sw_version == "0.7.9"
+
+
 async def test_hub_model_follows_updates_and_keeps_the_radio_while_the_hub_starts(
     hass: HomeAssistant, fake_hub: FakeHub, config_entry: MockConfigEntry
 ) -> None:
@@ -817,6 +832,8 @@ async def test_composite_platforms(
 
 def test_hub_version_with_a_board_suffix() -> None:
     """The Dongle Max names its board after the version."""
-    assert hub_version("zigbee-rs-hub 0.3.0 (SONOFF Dongle Max (Dongle-M))") == "0.3.0"
-    assert hub_version("zigbee-rs-hub 0.2.4") == "0.2.4"
-    assert hub_version("zigbee-rs-hub") is None
+    assert hub_version({"name": "zigbee-rs-hub 0.3.0 (SONOFF Dongle Max (Dongle-M))"}) == "0.3.0"
+    assert hub_version({"name": "zigbee-rs-hub 0.2.4"}) == "0.2.4"
+    assert hub_version({"name": "zigbee-rs-hub"}) is None
+    assert hub_version({}) is None
+    assert hub_version({"name": "Attic 2", "version": "0.7.9"}) == "0.7.9"

@@ -1388,7 +1388,7 @@ class HubFirmwareUpdate(_FirmwareEntity):
         }
 
     def _apply(self) -> None:
-        installed = hub_version(self.hub.info.get("name"))
+        installed = hub_version(self.hub.info)
         self._attr_installed_version = installed
         rel = self._release
         if rel is not None and self._image is not None:
@@ -1441,7 +1441,7 @@ class HubFirmwareUpdate(_FirmwareEntity):
             return
         if not await self._check_signature(rel):
             return
-        installed = hub_version(self.hub.info.get("name"))
+        installed = hub_version(self.hub.info)
         if note := no_older(self.hub.url, rel, rel.version, installed):
             self._note = note
             return
@@ -1560,7 +1560,7 @@ class HubFirmwareUpdate(_FirmwareEntity):
             self._attr_update_percentage = None
             self.async_write_ha_state()
             await wait_for_restart(hub, client)
-            installed = hub_version(hub.info.get("name"))
+            installed = hub_version(hub.info)
             if installed != rel.version:
                 raise HomeAssistantError(f"the hub came back with {installed}, not {rel.version}")
         finally:
@@ -1600,7 +1600,7 @@ class HubFirmwareUpdate(_FirmwareEntity):
             self._begin_install()
             try:
                 await async_install_via_updater(hub, data, self._progress)
-                installed = hub_version(hub.info.get("name"))
+                installed = hub_version(hub.info)
                 if installed != rel.version:
                     raise HomeAssistantError(
                         f"the hub came back with {installed}, not {rel.version}"
@@ -1661,7 +1661,7 @@ class HubFirmwareUpdate(_FirmwareEntity):
             client = hub.client
             await hub.async_request("hub/reboot")
             await wait_for_restart(hub, client)
-            installed = hub_version(hub.info.get("name"))
+            installed = hub_version(hub.info)
             if installed != rel.version:
                 raise HomeAssistantError(f"the hub came back with {installed}, not {rel.version}")
         finally:
