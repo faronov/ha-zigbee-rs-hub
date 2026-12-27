@@ -8,7 +8,11 @@ with the hub firmware, from `integrations/home-assistant` of
 history is kept in this repository). The README's compatibility table lists
 the hub firmware each version needs.
 
-## Unreleased
+## 0.16.1 (2026-12-27)
+
+Works with the same hubs as 0.16.0; the hub needs no update. Restart Home
+Assistant after the update, as always. Your devices and entities stay as they
+are.
 
 - **The integration's page shows the hub's version and the radio's Zigbee stack
   with its version** under the hub, e.g. `Hub 0.7.8 · Z-Stack ZNP 20240710`,
