@@ -8,6 +8,7 @@ import contextlib
 from datetime import UTC, datetime, timedelta
 import inspect
 import logging
+import re
 import time
 from typing import Any
 
@@ -109,6 +110,34 @@ def hub_version(name: str | None) -> str | None:
     return None
 
 
+_HUB_NAME = re.compile(r"zigbee-rs-hub v?(\d\S*)")
+_DOTTED = re.compile(r"\d+(?:\.\d+)+(?:-[0-9A-Za-z.]+)?")
+_BUILD_DATE = re.compile(r"\b\d{8}\b")
+
+
+def stack_label(product: Any, fw: Any) -> str | None:
+    """The radio's Zigbee stack and its version, as short as people name it.
+
+    `fw` per backend: `0.1.15` (zigbee-rs NCP), `EmberZNet 9.1.0.0 build 0`
+    (the product is empty there), `Z-Stack 3.x.0 20240710 (MT 2.7.2, transport 2)`.
+    """
+    product = product.strip() if isinstance(product, str) else ""
+    fw = fw.strip() if isinstance(fw, str) else ""
+    pattern = _DOTTED
+    if fw.startswith("EmberZNet"):
+        name = "EmberZNet"
+    elif fw.startswith("Z-Stack") or product.startswith("Z-Stack"):
+        name, pattern = "Z-Stack ZNP", _BUILD_DATE
+    elif product.lower().replace("-", " ") == "zigbee rs ncp":
+        name = "zigbee-rs NCP"
+    else:
+        name = product
+    if not name:
+        return None
+    version = pattern.search(fw)
+    return f"{name} {version.group(0)}" if version else name
+
+
 class ZigbeeRsHub:
     """One hub: a persistent WebSocket client with reconnect and the hub's model."""
 
@@ -155,6 +184,8 @@ class ZigbeeRsHub:
         self._ha_removed: set[str] = set()
         self._stopping = False
         self._hub_device_id: str | None = None
+        # The radio's part of the hub device's model, the last one known.
+        self._stack: str | None = None
         # Local automations of the hub (API 1.3), by rule ID.
         self.automations: dict[str, dict[str, Any]] = {}
         self._automation_adders: dict[str, AutomationAdder] = {}
@@ -461,6 +492,11 @@ class ZigbeeRsHub:
             # NCP session is up: the entities that need them are added.
             self.info.update({k: v for k, v in event.items() if k != "topic"})
             self._notify_hub()
+            if "ncp_fw" in event or "ncp_product" in event:
+                # Another radio firmware: the facts under `ncp` are the old one's.
+                self.entry.async_create_background_task(
+                    self.hass, self.async_refresh_network(), f"{DOMAIN} network/info"
+                )
         elif topic == "network_updated":
             # Channel, TX power, a restore: network/info has the new facts.
             self.entry.async_create_background_task(
@@ -650,6 +686,27 @@ class ZigbeeRsHub:
 
     # Device registry
 
+    def _hub_model(self, ncp: dict[str, Any]) -> str:
+        """The hub's and the radio's versions: all HA's integration page shows of a device.
+
+        `Hub 0.7.8 · Z-Stack ZNP 20240710`. A hub that starts does not know its
+        radio yet: the last one known stays, from the device registry after a
+        restart of Home Assistant.
+        """
+        if self._stack is None:
+            dev = find_device(dr.async_get(self.hass), self.hub_identifier, self.entry.entry_id)
+            model = (dev.model if dev else None) or ""
+            self._stack = model.partition(" · ")[2] or None
+        stack = stack_label(
+            ncp.get("product") or self.info.get("ncp_product"),
+            ncp.get("fw") or self.info.get("ncp_fw"),
+        )
+        if stack and not (self._stack or "").startswith(f"{stack} "):
+            self._stack = stack
+        version = _HUB_NAME.match(str(self.info.get("name") or ""))
+        parts = (f"Hub {version.group(1)}" if version else None, self._stack)
+        return " · ".join(p for p in parts if p) or "zigbee-rs-hub"
+
     @callback
     def _update_hub_device(self) -> None:
         name = self.info.get("name") or "zigbee-rs hub"
@@ -663,7 +720,7 @@ class ZigbeeRsHub:
                 config_entry_id=self.entry.entry_id,
                 identifiers={self.hub_identifier},
                 manufacturer="zigbee-rs",
-                model=self.info.get("ncp_product") or "zigbee-rs-hub",
+                model=self._hub_model(ncp),
                 name=self.entry.title,
                 sw_version=hub_version(name),
                 hw_version=hw or None,
@@ -1093,6 +1150,8 @@ class ZigbeeRsHub:
         if "permit_join_s" in net:
             self._set_permit_join(net.get("permit_join_s"))
         self.monitor.network_read()
+        if self.connected:
+            self._update_hub_device()
         self._notify_hub()
 
     async def _async_devices_remove(self, device_id: str, **params: Any) -> dict[str, Any]:

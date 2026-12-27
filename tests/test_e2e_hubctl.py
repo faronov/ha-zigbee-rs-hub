@@ -15,6 +15,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import time
 
@@ -57,11 +58,11 @@ HUB_REPO = os.environ.get("HUB_REPO") or (
 )
 EXAMPLES = Path(HUB_REPO) / "definitions" / "examples" if HUB_REPO else None
 BACKEND = os.environ.get("HUBCTL_BACKEND", "zrhp")
-# The simulated NCP's IEEE address and product name, per backend.
-SIM_COORDINATOR_IEEE, SIM_NCP = {
-    "zrhp": ("020100000000515a", "sim-ncp"),
-    "ezsp": ("000b57fffe123456", "hub-ezsp sim"),
-    "znp": ("00124b00a1b2c3d4", "Z-Stack ZNP"),
+# The simulated NCP's IEEE address and the stack it names, per backend.
+SIM_COORDINATOR_IEEE, SIM_STACK = {
+    "zrhp": ("020100000000515a", "sim-ncp "),
+    "ezsp": ("000b57fffe123456", "EmberZNet "),
+    "znp": ("00124b00a1b2c3d4", "Z-Stack ZNP "),
 }[BACKEND]
 
 pytestmark = pytest.mark.skipif(not HUBCTL, reason="HUBCTL is not set")
@@ -179,7 +180,8 @@ async def test_hubctl_sim(hass: HomeAssistant, hubctl: Hubctl) -> None:
     assert entry.state is ConfigEntryState.LOADED
 
     hub_dev = find_device(dr.async_get(hass), (DOMAIN, f"hub_{entry.entry_id}"), entry.entry_id)
-    assert hub_dev.model == SIM_NCP
+    # `hubctl` names itself without a version.
+    assert re.fullmatch(re.escape(SIM_STACK) + r"[\d.]+", hub_dev.model), hub_dev.model
     assert hub_dev.serial_number == SIM_COORDINATOR_IEEE
     connected = er.async_get(hass).async_get_entity_id(
         "binary_sensor", DOMAIN, f"{entry.entry_id}_connected"
