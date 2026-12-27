@@ -1,5 +1,5 @@
 [English](README.md) | **Русский**
-<!-- source: README.md sha256:5dbe9b67e8df -->
+<!-- source: README.md sha256:e5d674f22f6a -->
 
 # zigbee-rs hub для Home Assistant
 
@@ -903,7 +903,7 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) запускает r
 pytest (pytest также на минимальной версии Home Assistant, 2025.6:
 `requirements-test-minimum.txt`, Python 3.13), сквозные тесты на обоих бэкендах с каждым релизом хаба из матрицы
 задачи `e2e` (`hub-v0.4.1`, `hub-v0.4.2`, `hub-v0.4.4`, `hub-v0.5.0`,
-`hub-v0.6.0`, `hub-v0.7.4` и `hub-v0.7.7`; входной параметр workflow `hub_ref` или переменная
+`hub-v0.6.0`, `hub-v0.7.4`, `hub-v0.7.7` и `hub-v0.7.8`; входной параметр workflow `hub_ref` или переменная
 репозитория `HUB_REF` запускает вместо них одну ссылку), сквозные тесты
 на бэкенде ZNP с текущим кандидатом хаба (`e2e-candidate`: `main` из
 zigbee-rs-hub или входной параметр `candidate_ref`, или переменная

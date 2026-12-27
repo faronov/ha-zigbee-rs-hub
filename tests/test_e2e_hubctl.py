@@ -746,10 +746,11 @@ async def test_hubctl_import_from_zha(hass: HomeAssistant, hubctl: Hubctl, tmp_p
     rows = {r["ieee"]: r for r in preview["rows"]}
     assert rows["0017880100f1e2d3"]["status"] == "new"
     assert rows["00000000017880ff"]["reason"] == "green_power"
+    # The simulated EmberZNet radio has no room for a link key: hubs since 0.7.8 ask.
     applied = await hass.services.async_call(
         DOMAIN,
         "import_from_zha",
-        {**data, "apply": True, "force": True, "confirm": True},
+        {**data, "apply": True, "force": True, "confirm": True, "confirm_fewer_keys": True},
         blocking=True,
         return_response=True,
     )

@@ -235,7 +235,13 @@ async def test_e2e_bindings_and_groups(hass: HomeAssistant, sim_devices: Hubctl)
     bound = await _call(hass, "bind", {"device_id": plug1, "clusters": [6], "group_id": 0x42})
     assert bound["status"] == "ok", bound
     await hass.services.async_call(DOMAIN, "group_remove", {"group_id": "0x42"}, blocking=True)
-    assert not [g for g in await hub.async_request("groups/list") if g["id"] == 0x42]
+    # Listed as `deleting` until its members have answered.
+    for _ in range(200):
+        if not [g for g in await hub.async_request("groups/list") if g["id"] == 0x42]:
+            break
+        await asyncio.sleep(0.1)
+    else:
+        pytest.fail("the group is still there")
 
     await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
@@ -262,8 +268,11 @@ async def test_e2e_import_from_z2m(hass: HomeAssistant, tmp_path: Path) -> None:
         assert res["summary"]["new"] == 3, preview
         rows = {r["ieee"]: r for r in preview["rows"]}
         assert rows["00000000017880ff"]["reason"] == "green_power"
+        # As in test_hubctl_import_from_zha: no room for a link key on EmberZNet.
         applied = await _call(
-            hass, "import_from_z2m", {**data, "apply": True, "force": True, "confirm": True}
+            hass,
+            "import_from_z2m",
+            {**data, "apply": True, "force": True, "confirm": True, "confirm_fewer_keys": True},
         )
         res = applied["result"]
         assert res["network"]["action"] == "restored", res
