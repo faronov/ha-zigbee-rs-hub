@@ -159,7 +159,7 @@ async def test_mqtt_settings_in_the_options(
     )
 
     diag = await async_get_config_entry_diagnostics(hass, setup_entry)
-    assert diag["settings"]["mqtt"]["host"] == "broker.lan"
+    assert diag["settings"]["mqtt"]["host"] == "**REDACTED**"
     assert diag["settings"]["mqtt"]["username"] == "**REDACTED**"
 
     # The frontend leaves out an optional text field the user emptied: the

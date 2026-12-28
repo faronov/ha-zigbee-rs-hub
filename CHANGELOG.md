@@ -10,6 +10,16 @@ the hub firmware each version needs.
 
 ## Unreleased
 
+- **The diagnostics of the hub say how it is doing.** *Download diagnostics* on
+  the hub's device had only its name and features. Now it has, as the entry's
+  has too, the uptime, memory, reset reason and storage (`hub/system`, asked at
+  that moment, else the last known answer), the crash records, the network, its
+  health and the radio's own counters. Older hubs give what they have.
+- **The diagnostics hide more:** the hub's address and host name, the Wi-Fi name,
+  MAC addresses, the coordinator's IEEE address and the extended PAN ID, also
+  where a text repeats them. Before, the hub's address and the coordinator's
+  IEEE address were readable. Look through the file all the same before you
+  publish it: the names of your devices are in it.
 - **A Linux hub with a name of its own (`--name`) shows its version too**, under
   the hub on the integration's page and as the installed version of the hub's
   update. It needs a hub newer than 0.7.8 (API 1.20); with older hubs nothing

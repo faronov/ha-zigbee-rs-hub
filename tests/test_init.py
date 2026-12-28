@@ -594,7 +594,7 @@ async def test_diagnostics_redact(
     diag = await async_get_config_entry_diagnostics(hass, setup_entry)
     assert diag["entry"]["data"]["token"] == "**REDACTED**"
     assert diag["connected"] is True
-    assert diag["info"]["coordinator_ieee"] == COORDINATOR_IEEE
+    assert diag["info"]["coordinator_ieee"] == "**REDACTED**"
     assert len(diag["devices"]) == 3
     assert "secret-token" not in str(diag)
 
