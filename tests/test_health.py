@@ -150,7 +150,10 @@ async def test_scan_topology_and_parents(
     assert hass.states.get(routers).state == "1"
 
     diag = await async_get_config_entry_diagnostics(hass, setup_entry)
-    assert diag["topology"]["nodes"] == result["nodes"]
+    # The coordinator's address is hidden, the others tell the nodes apart.
+    coordinator, *others = diag["topology"]["nodes"]
+    assert coordinator == {**result["nodes"][0], "ieee": "**REDACTED**"}
+    assert others == result["nodes"][1:]
 
     # The last map without a scan.
     last = await hass.services.async_call(

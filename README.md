@@ -581,8 +581,12 @@ has, and the integration maps them 1:1 onto HA platforms.
   SVG sources and the script that renders them are in
   [`assets/brand/`](assets/brand/).
 - Diagnostics (entry and device; the device download includes the hub's
-  `devices/diagnostics`; the entry's, the hub's storage: `hub/system`
-  `store`), with the token and any keys redacted.
+  `devices/diagnostics`). The entry's and the hub device's say how the hub is
+  doing: `hub/system` (uptime, memory, reset reason, storage), the crash
+  records, the network, its health and the radio's counters. The token, any
+  keys, the hub's address and host name, the Wi-Fi name, MAC addresses, the
+  coordinator's IEEE address and the extended PAN ID are redacted; the names
+  and the addresses of the devices are not.
 - English and Russian translations.
 
 ## Requirements
