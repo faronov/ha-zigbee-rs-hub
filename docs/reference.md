@@ -60,7 +60,7 @@ has, and the integration maps them 1:1 onto HA platforms.
   image in the OTA index the hub names (`index_url`, Koenkk/zigbee-OTA by
   default; fetched daily by Home Assistant, not by the hub) counts as the
   latest version: Install downloads it and checks its SHA-512, then
-  uploads it (hubs with an image store: the 8 MB images) or **streams** it
+  uploads it (hubs with an image store: 8 MB of flash or more, Linux) or **streams** it
   (a hub built without the store: the 4 MB Thread BR images and the lite
   edition; Home Assistant serves the blocks while
   the device downloads; the file is kept in `.storage/zigbee_rs_hub_ota/`
@@ -303,7 +303,10 @@ has, and the integration maps them 1:1 onto HA platforms.
   needed and read as empty), builds the hub's import document as
   `hubctl import z2m` does (the end-to-end test compares the two) and
   previews or, with `apply` and the same options as `import_from_zha`,
-  imports. Applying is refused while Zigbee2MQTT may be running: its
+  imports. The hub refuses data of a Zigbee2MQTT with an EmberZNet adapter
+  (`ember`, `ezsp`) for now
+  ([zigbee-rs-hub#533](https://github.com/faronov/zigbee-rs-hub/issues/533)).
+  Applying is refused while Zigbee2MQTT may be running: its
   Supervisor add-on started (the states from `get_addons_list` on HA
   2026.4+, else from the Supervisor info or the add-on infos; on a
   Supervisor installation whose add-on states cannot be read, applying is
@@ -626,6 +629,7 @@ it was released with the hub firmware ([zigbee-rs-hub releases](https://github.c
 
 | Integration | Released with hub firmware | Hub firmware for all its features |
 |---|---|---|
+| 0.16.4 | — (this repository) | as 0.16.3 |
 | 0.16.3 | — (this repository) | 0.7.11 for the actions of a SONOFF SNZB-01M. Older hubs work as with 0.16.2 |
 | 0.16.2 | — (this repository) | 0.7.9 (API 1.20): the version of a Linux hub with a name of its own. Fuller diagnostics with any hub. Older hubs work as with 0.16.1 |
 | 0.16.1 | — (this repository) | 0.7.8 (as 0.16.0), no new hub needed: the hub's line on the integration's page names the hub's version and the radio's stack |
@@ -660,7 +664,7 @@ What needs which hub firmware:
 | `import_from_zha`, `copy_names_areas` | 0.4.0 |
 | Device triggers, hub events and logbook, repairs (partial interview, offline, definitions) | 0.1.0 (definitions: 0.1.3; crash: `hub/system` `reset_reason`, 0.1.3; left: 0.3.0) |
 | Network map (`scan_topology`, Parent sensors), Zigbee TX power, Channel change | 0.1.3 (API 1.2) |
-| Bindings and group services, MQTT bridge settings (8 MB images and `hubctl`) | 0.2.0 |
+| Bindings and group services, MQTT bridge settings (every image but the lite edition) | 0.2.0 |
 | `import_from_z2m` | 0.4.0 |
 | Interview resumes sensor | 0.4.1 |
 | NCP log level | 0.4.2 (`network/ncp_log`, zigbee-rs NCPs) |
@@ -673,7 +677,7 @@ What needs which hub firmware:
 | Device pictures (option; `definition_model` in the device record) | 0.1.8 |
 | Removal that waits for the device (pending and failed removal repair issues with Force remove, `remove_device` `cancel`) | 0.4.4 (API 1.6); before, Delete device and `remove_device` (`force`) remove at once |
 | Crash reports (a repair issue per crash with its report, saving the report and core dump, Report on GitHub, `save_crash_report`) | 0.5.0 (API 1.7, `hub/crash`); before, the reset-reason crash issue |
-| `add_install_code` (EmberZNet and Z-Stack radios; not the zigbee-rs NCP yet) | 0.5.0 (API 1.10, maintenance feature `install_codes`) |
+| `add_install_code` (EmberZNet and Z-Stack radios; a zigbee-rs radio from hub 0.6.0 and NCP 0.1.8) | 0.5.0 (API 1.10, maintenance feature `install_codes`) |
 | Storage repairs (almost full, full, not opened), Permit join refused without storage (**Pair without storage**) | 0.5.0 (API 1.10, `hub/system` `store.state`) |
 | Network health score sensor, Weak link binary sensors | 0.6.0 (API 1.11, maintenance feature `health`) |
 | Catalog left to hubs that download it themselves, background fetch of stale shards, catalog mode | 0.6.0 (API 1.11, `catalog/status` `mode`, `sync`); before, the integration fetches for every hub |
@@ -910,7 +914,8 @@ rules and the checks.
 - No zeroconf discovery of hubs that do not advertise `_zigbee-rs-hub._tcp`
   (older firmware, the ZB-GW03, the Linux hub without an Avahi service
   file; the add-on's hub is discovered through the Supervisor).
-- No network map card: `scan_topology` returns the map as data.
+- No network map card: the map is on the hub's own page (**Map**), and
+  `scan_topology` returns it as data.
 - Device records carry no logical type: until a network map lists a
   device, mains-powered devices count as routers.
 - Renaming a device in HA does not rename it on the hub (`devices/update`).
@@ -921,9 +926,7 @@ rules and the checks.
   snapshot is for reference.
 - No firmware update from HA for the ESP32-S3 hub with the tables of
   0.4.x (no updater: install 0.5.0 with the web flasher once).
-- Not in the integration yet; use the hub's web UI or API for them (hub
-  0.7.0, in preparation; the integration has not been released against it
-  and CI runs the hub's main branch on the ZNP backend only):
+- Only in the hub's web UI or API:
   - a network the hub holds down on an EZSP stick because its records do not
     own it (a stick moved from another coordinator: `network/info` `held`,
     `network/adopt`, `network/reset`). Home Assistant shows such a hub as
@@ -933,11 +936,10 @@ rules and the checks.
   - the online install of the EmberZNet firmware the hub pins for an EZSP
     radio (the web UI's *Zigbee radio firmware*): the **Radio firmware**
     entity offers zigbee-rs NCP releases only, and `ncp_update` flashes a
-    file you name;
-  - the link button (`hub/link/start`): the token is entered by hand.
+    file you name.
 - Radios the hub runs (EmberZNet over EZSP, Z-Stack, the zigbee-rs ZRHP
-  NCP) appear the same way in Home Assistant, whatever their EZSP version
-  (hub 0.7.0 adds EZSP 8–12): which radios and versions work is the hub's
+  NCP) appear the same way in Home Assistant, whatever their EZSP
+  version: which radios and versions work is the hub's
   matter ([its EZSP backend](https://github.com/faronov/zigbee-rs-hub/blob/main/docs/ezsp-backend.md)).
 
 ## License

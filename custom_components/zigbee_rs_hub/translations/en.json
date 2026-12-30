@@ -12,7 +12,7 @@
         },
         "data_description": {
           "host": "IP address or host name of the hub.",
-          "port": "HTTP port of the hub (80 on the ESP32-S3 hub, 8099 for `hubctl serve`).",
+          "port": "HTTP port of the hub (80 on a hub board, 8080 for the Linux hub, 8099 for `hubctl serve`).",
           "token": "API token of the hub."
         }
       },
@@ -893,7 +893,7 @@
     },
     "store_error": {
       "title": "The storage of {hub} cannot compact: new devices may not be saved",
-      "description": "The zigbee-rs hub {hub} cannot compact its storage: {error}. Until a compaction succeeds, the hub refuses records that would take the room it keeps for compacting ({refused} refused since it started): a device it refuses works until the hub restarts and is gone after it (the hub's web UI marks it “not saved”). Frame counters, the network and deletes are still written, and the hub tries the compaction again as it writes records.\n\nIf this issue stays, download a backup of the hub (Settings › Backup) and report it with the hub's log and diagnostics. On a Linux hub, check its disk or SD card.\n\nThis issue goes when a compaction succeeds."
+      "description": "The zigbee-rs hub {hub} cannot compact its storage: {error}. Until a compaction succeeds, the hub refuses records that would take the room it keeps for compacting ({refused} refused since it started): a device it refuses works until the hub restarts and is gone after it (the hub's web UI marks it “not saved”). Frame counters, the network and deletes are still written, and the hub tries the compaction again as it writes records.\n\nIf this issue stays, download a backup of the hub (Settings › Backup and restore) and report it with the hub's log and diagnostics. On a Linux hub, check its disk or SD card.\n\nThis issue goes when a compaction succeeds."
     },
     "store_unavailable": {
       "title": "{hub} runs from RAM: devices paired now are lost at restart",
