@@ -2,11 +2,19 @@
 
 Changes of the Home Assistant integration `zigbee_rs_hub`. Every version is
 a GitHub release (tag `vX.Y.Z`) that HACS offers as an update; the release
-notes are the version's section below. Versions up to 0.6.0 were released
-with the hub firmware, from `integrations/home-assistant` of
-[faronov/zigbee-rs-hub](https://github.com/faronov/zigbee-rs-hub) (their
-history is kept in this repository). The README's compatibility table lists
-the hub firmware each version needs.
+notes are the version's section below. The hub version each release needs is in
+[docs/reference.md](docs/reference.md#compatibility).
+
+How to write a section: at most about 100 words, one line per change, in the
+words of a user. A link to the issue or pull request holds the details. No test
+results, no internals; "Before you update" only if the user has to do something.
+
+## 0.16.4 (2026-12-30)
+
+- A short description of the integration in HACS. Everything else is in the
+  [reference](https://github.com/faronov/ha-zigbee-rs-hub/blob/main/docs/reference.md).
+
+Nothing changes in Home Assistant itself; there is no need to hurry with this update.
 
 ## 0.16.3 (2026-12-30)
 
