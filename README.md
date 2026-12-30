@@ -626,6 +626,7 @@ it was released with the hub firmware ([zigbee-rs-hub releases](https://github.c
 
 | Integration | Released with hub firmware | Hub firmware for all its features |
 |---|---|---|
+| 0.16.3 | — (this repository) | 0.7.11 for the actions of a SONOFF SNZB-01M. Older hubs work as with 0.16.2 |
 | 0.16.2 | — (this repository) | 0.7.9 (API 1.20): the version of a Linux hub with a name of its own. Fuller diagnostics with any hub. Older hubs work as with 0.16.1 |
 | 0.16.1 | — (this repository) | 0.7.8 (as 0.16.0), no new hub needed: the hub's line on the integration's page names the hub's version and the radio's stack |
 | 0.16.0 | — (this repository) | 0.7.8 (API 1.19): a restore or an import asks before link keys are lost (`confirm_fewer_keys`), a repair issue for a radio that keeps restarting itself (with a zigbee-rs radio on NCP 0.1.15 or newer). Older hubs work as with 0.15.0; CI runs against `hub-v0.7.7` too |
