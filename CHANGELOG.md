@@ -8,6 +8,16 @@ with the hub firmware, from `integrations/home-assistant` of
 history is kept in this repository). The README's compatibility table lists
 the hub firmware each version needs.
 
+## 0.16.3 (2026-12-30)
+
+Works with the same hubs as 0.16.2. Restart Home Assistant after the update, as
+always. Your devices and entities stay as they are.
+
+- **Readable names for the 16 actions of a four-button remote** such as the SONOFF
+  SNZB-01M, in English and Russian: single, double, long and triple press of each
+  button, as triggers in the automation editor. The button gives these actions with
+  hub 0.7.11 and its new definition from the catalog.
+
 ## 0.16.2 (2026-12-28)
 
 Works with the same hubs as 0.16.1. Restart Home Assistant after the update, as
