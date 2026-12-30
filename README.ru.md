@@ -1,5 +1,7 @@
 [English](README.md) | **Русский**
-<!-- source: README.md sha256:b32660e27a91 -->
+<!-- source: README.md sha256:97e0baedec1a -->
+
+<img src="https://raw.githubusercontent.com/faronov/ha-zigbee-rs-hub/main/docs/images/logo.png" alt="zigbee-rs hub" width="360">
 
 # zigbee-rs hub для Home Assistant
 
@@ -8,6 +10,8 @@
 Подключает [zigbee-rs hub](https://github.com/faronov/zigbee-rs-hub) к Home
 Assistant, локально и без MQTT.
 
+![Устройства Zigbee на панели Home Assistant](https://raw.githubusercontent.com/faronov/ha-zigbee-rs-hub/main/docs/images/dashboard.png)
+
 ## Возможности
 
 - Устройства, группы и сцены Zigbee
@@ -15,6 +19,10 @@ Assistant, локально и без MQTT.
 - Обновление хаба, его радио и устройств
 - Автоматические резервные копии сети Zigbee
 - Перенос из ZHA и Zigbee2MQTT без повторного подключения устройств
+
+| | |
+|---|---|
+| ![Страница розетки в Home Assistant](https://raw.githubusercontent.com/faronov/ha-zigbee-rs-hub/main/docs/images/device.png)<br>Розетка с измерением мощности | ![Триггеры кнопки в редакторе автоматизаций](https://raw.githubusercontent.com/faronov/ha-zigbee-rs-hub/main/docs/images/automation.png)<br>Нажатия кнопки как триггеры автоматизаций |
 
 ## Установка
 
