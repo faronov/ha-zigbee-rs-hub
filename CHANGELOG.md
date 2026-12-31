@@ -9,6 +9,15 @@ How to write a section: at most about 100 words, one line per change, in the
 words of a user. A link to the issue or pull request holds the details. No test
 results, no internals; "Before you update" only if the user has to do something.
 
+## 0.16.5 (2026-12-31)
+
+- Pictures in the description of the integration
+  ([#61](https://github.com/faronov/ha-zigbee-rs-hub/pull/61)).
+- Clearer texts for the hub's port and for a hub that cannot compact its storage
+  ([#60](https://github.com/faronov/ha-zigbee-rs-hub/pull/60)).
+
+Nothing else changes; there is no need to hurry with this update.
+
 ## 0.16.4 (2026-12-30)
 
 - A short description of the integration in HACS. Everything else is in the
